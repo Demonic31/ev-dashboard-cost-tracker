@@ -72,20 +72,24 @@ const Offers = (() => {
 
   // Prix en vigueur à une date (AAAA-MM-JJ) : dernière date d'effet passée, sinon la plus ancienne connue.
   // Le serveur donne la liste [{since, price}] triée ; un prix du .env n'a pas de date d'effet
-  const priceAt = (list, day) => (list.filter(p => !p.since || p.since <= day).pop() || list[0]).price;
+  const entryAt = (list, day) => list.filter(p => !p.since || p.since <= day).pop() || list[0];
+  const priceAt = (list, day) => entryAt(list, day).price;
 
-  // Coût d'une offre sur des recharges : {cost, kwh: [par règle], guessed: nombre de jours approchés}
+  // Coût d'une offre sur des recharges : {cost, kwh: [par règle], guessed: nombre de jours approchés,
+  // before: recharges antérieures au premier tarif connu, comptées à ce tarif}
   function compute(offer, charges, ctx) {
     const calendar = calendarOf(offer, ctx), kwh = offer.rules.map(() => 0);
-    let cost = 0;
+    const first = Object.values(offer.prices).map(list => list[0].since || "").sort().pop();
+    let cost = 0, before = 0;
     charges.forEach(c => {
       const day = String(c.start).slice(0, 10);
+      if (day < first) before++;
       shares(offer, c, calendar, ctx).forEach((share, i) => {
         kwh[i] += c.kwh * share;
         if (share) cost += c.kwh * share * priceAt(offer.prices[offer.rules[i].price], day);
       });
     });
-    return { cost, kwh, guessed: calendar.guessed.size };
+    return { cost, kwh, guessed: calendar.guessed.size, before };
   }
 
   // Répartition de la période : « 60 % en heures creuses, 40 % … », parts vides omises
@@ -110,8 +114,10 @@ const Offers = (() => {
   }
   const detail = (offer, ctx, day, result) =>
     offer.detail.map(line => fill(line, offer, ctx, { day: day || "9999", result })).filter(Boolean).join("\n");
+  // Date d'effet du tarif affiché ("" : prix du .env, sans date), et premier tarif connu
+  const sinceAt = (offer, day) => Object.values(offer.prices).map(list => entryAt(list, day).since || "").sort().pop();
   const method = (offer, ctx) => offer.method ? fill(offer.method, offer, ctx) : "";
 
-  return { compute, detail, method, isHoliday };
+  return { compute, detail, method, sinceAt, isHoliday };
 })();
 if (typeof module !== "undefined") module.exports = Offers;

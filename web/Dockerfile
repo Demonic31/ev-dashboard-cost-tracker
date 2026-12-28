@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 TZ=Europe/Paris
 WORKDIR /app
 COPY web/requirements.txt .
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
-COPY web/dashboard_server.py web/pause_server.py web/offers.py web/vehicle_source.py web/VERSION ./
+COPY web/dashboard_server.py web/pause_server.py web/offers.py web/tariffs.py web/vehicle_source.py web/VERSION ./
 COPY web/static/ static/
 COPY CHANGELOG.md ./
 COPY brands/ brands/

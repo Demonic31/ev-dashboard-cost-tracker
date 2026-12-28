@@ -77,6 +77,10 @@ test("Prix datés : celui en vigueur au début de chaque recharge", () => {
   near(at("2026-07-31"), 2);
   near(at("2026-08-01"), 3);
   assert.equal(Offers.detail(offer, CTX, "2026-07-31", null), "0,20 €/kWh");
+  assert.equal(Offers.sinceAt(offer, "2026-07-31"), "2026-02-01");
+  const before = day => Offers.compute(offer, [charge(day + "T10:00:00", day + "T11:00:00")], CTX).before;
+  assert.deepEqual([before("2026-01-31"), before("2026-02-01")], [1, 0]);
+  assert.equal(Offers.sinceAt(edf.base, "2026-07-31"), "");  // prix du .env : sans date
 });
 
 test("Jours fériés mobiles", () => {

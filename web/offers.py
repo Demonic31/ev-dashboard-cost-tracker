@@ -1,13 +1,15 @@
 """Offres d'électricité du comparatif, décrites dans tariffs/<fournisseur>/offers.json (format : tariffs/README.md).
 
-Le fichier donne les règles de chaque offre ; les prix viennent du .env. Le calcul est fait par la page
-(static/offers.js) : ici, lecture, vérification et ajout des prix. Une description invalide arrête le démarrage avec
+Le fichier donne les règles de chaque offre ; les prix viennent des tarifs officiels (tariffs.py) ou du .env, qui
+prend le pas. Le calcul est fait par la page (static/offers.js) : ici, lecture, vérification et ajout des prix. Une description invalide arrête le démarrage avec
 un message clair, plutôt que de fausser un coût.
 """
 import glob
 import json
 import os
 import re
+
+from tariffs import SLOTS
 
 OFFER_KEYS = {"id", "name", "color", "cost", "prices", "hours", "calendar", "rules", "parts", "detail", "method", "subscription"}
 RULE_KEYS = {"months", "days", "hours", "calendar", "price", "part"}
@@ -73,24 +75,60 @@ def _check_offer(offer):
     _check_texts(offer)
 
 
-def _prices(offer, env):
-    """Prix de chaque tranche, [{since, price}] du plus ancien au plus récent ; celui du .env prend le pas."""
-    out, names = {}, []
+def _price_specs(offer, env):
+    """Origine du prix de chaque tranche : {env, source, history, forced (prix du .env)}."""
+    out = {}
     for key, spec in offer["prices"].items():
-        _check(set(spec) <= {"env", "history"} and spec, f"prix « {key} » : env et / ou history")
+        _check(set(spec) <= {"env", "source", "history"} and spec, f"prix « {key} » : env, source ou history")
         history = sorted(spec.get("history", []), key=lambda p: p["since"])
         _check(all(isinstance(p["price"], (int, float)) and p["price"] > 0 for p in history), f"prix « {key} » : history invalide")
+        if "source" in spec:
+            source, _, slot = spec["source"].partition(".")
+            _check(slot in SLOTS.get(source, ()), f"prix « {key} » : source « {spec['source']} » inconnue")
         forced = env_price(spec["env"], env) if "env" in spec else None
-        out[key] = [{"since": None, "price": forced}] if forced else history
-        names.append(spec.get("env", key))
-    return out, [] if all(out.values()) else names
+        out[key] = dict(spec, history=history, forced=forced)
+    return out
+
+
+def price_offers(offers, tariffs, kva):
+    """Offres avec leurs prix du moment : {tranche: [{since, price}]}, du plus ancien au plus récent.
+
+    Un prix du .env s'applique à toutes les dates. S'il diffère du tarif officiel en vigueur, l'écart est donné dans
+    « outdated ». Une offre à laquelle il manque un prix porte dans « missing » le message à afficher."""
+    out = []
+    for offer in offers:
+        if "price_specs" not in offer:
+            out.append(offer)
+            continue
+        prices, outdated, absent = {}, [], []
+        for key, spec in offer["price_specs"].items():
+            source, _, slot = spec.get("source", "").partition(".")
+            official = tariffs.history(source, slot, kva) if source else []
+            prices[key] = [{"since": None, "price": spec["forced"]}] if spec["forced"] else official or spec["history"]
+            now = tariffs.current(source) if source else None
+            price = now["kva"].get(str(kva), {}).get(slot) if now else None
+            if spec["forced"] and price and abs(price - spec["forced"]) > 5e-5:
+                outdated.append(f"{spec['env']} = {spec['forced']:.4f} au lieu de {price:.4f}".replace(".", ","))
+            if not prices[key]:
+                absent.append((key, spec, source))
+        priced = dict(offer, prices=prices, outdated=outdated, missing="")
+        if absent:
+            auto = [source for _, _, source in absent if source]
+            if auto and all(tariffs.known(source) for source in auto):
+                priced["missing"] = f"offre non proposée en {kva} kVA"
+            elif auto:
+                priced["missing"] = "tarif officiel pas encore lu"
+            else:
+                names = [spec.get("env", key) for key, spec in offer["price_specs"].items()]
+                priced["missing"] = f"Renseigner {' / '.join(names)} dans .env"
+        out.append(priced)
+    return out
 
 
 def load_offers(tariffs_dir, env=os.environ):
-    """Offres à afficher, prix compris. OFFERS (identifiants séparés par des virgules) les limite ; vide = toutes.
+    """Offres à afficher, sans leurs prix (voir price_offers). OFFERS (identifiants séparés par des virgules) les limite ; vide = toutes.
 
-    L'offre dont le coût vient du Sheet (Tempo) est la référence du comparatif : toujours affichée, en tête.
-    Une offre à laquelle il manque un prix garde la liste de ses variables dans « missing »."""
+    L'offre dont le coût vient du Sheet (Tempo) est la référence du comparatif : toujours affichée, en tête."""
     offers = []
     for path in sorted(glob.glob(os.path.join(tariffs_dir, "*", "offers.json"))):
         with open(path, encoding="utf-8") as f:
@@ -101,7 +139,7 @@ def load_offers(tariffs_dir, env=os.environ):
                 _check(offer["id"] not in {o["id"] for o in offers}, "identifiant déjà utilisé")
                 offer = dict(offer, provider=content["provider"])
                 if "prices" in offer:
-                    offer["prices"], offer["missing"] = _prices(offer, env)
+                    offer["price_specs"] = _price_specs(offer, env)
             except (ValueError, KeyError, TypeError) as exc:
                 raise ValueError(f"{path}, offre « {offer.get('id', '?')} » : {exc}") from exc
             offers.append(offer)

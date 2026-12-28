@@ -154,6 +154,9 @@ function renderSources() {
       "calendrier des jours Éco, Sobriété et Bonus (API du site EDF, non documentée)",
       data.offers.flex_days.fetched_at ? `relu le ${stamp(data.offers.flex_days.fetched_at)} (${Object.keys(data.offers.flex_days.days).length} jours connus)`
         : esc(data.offers.flex_days.error || "")) : "",
+    ...(data.offers?.sources || []).map(x => item(`Tarifs : ${link(x.url, x.name)}`,
+      x.since ? `prix du kWh en vigueur depuis le ${dshort(x.since)}` : "prix du kWh",
+      x.fetched_at ? `relu le ${stamp(x.fetched_at)}` : "", x.error ? esc(`dernière lecture en échec : ${x.error}`) : "")),
     item(`Carburants : ${link("https://www.prix-carburants.gouv.fr/rubrique/opendata/", "prix-carburants.gouv.fr")}`,
       "prix moyens du jour et archives journalières officielles" + (days ? ` (${days} jour${days > 1 ? "s" : ""} de recharge)` : ""), ...fuelLines),
   ].join("");
@@ -379,11 +382,15 @@ function renderOffers() {
     const s = TRANCHES.map((_, i) => num(r[C.slots + i])), bat = s.reduce((a, b) => a + b, 0);
     return { start: r[C.start], end: r[2], kwh: num(r[C.kwh]), offPeakShare: bat ? (s[0] + s[2] + s[4]) / bat : 1 };
   });
+  // prix affichés : ceux de la fin de la période, sans dépasser aujourd'hui
+  const today = iso(new Date()), priceDay = view.to && view.to < today ? view.to : today;
   const list = offers.map(x => {
     if (x.cost === "sheet") return { name: x.name, sub: tempoPrices(view.to, tempoMix), cost: ref, per100: ref100, color: x.color, group: "ref" };
-    if (x.missing.length) return { name: x.name, missing: x.missing.join(" / "), group: "elec" };
-    const res = Offers.compute(x, charges, ctx);
-    return { name: x.name, sub: Offers.detail(x, ctx, view.to, res), cost: res.cost, per100: elec100(res.cost), color: x.color, group: "elec" };
+    if (x.missing) return { name: x.name, missing: x.missing, raw: true, group: "elec" };
+    const res = Offers.compute(x, charges, ctx), since = Offers.sinceAt(x, priceDay);
+    const tariff = since ? `\nTarif ${o.kva} kVA en vigueur depuis le ${dshort(since)}` +
+      (res.before ? ` (premier connu, appliqué aussi à ${res.before} recharge${res.before > 1 ? "s" : ""} plus ancienne${res.before > 1 ? "s" : ""})` : "") : "";
+    return { name: x.name, sub: Offers.detail(x, ctx, priceDay, res) + tariff, cost: res.cost, per100: elec100(res.cost), color: x.color, group: "elec" };
   });
   const providers = [...new Set(offers.map(x => x.provider))];
   (o.fuels?.length ? o.fuels : [{ key: "sp98", name: "SP98" }]).forEach(f => {
@@ -425,9 +432,12 @@ function renderOffers() {
   el.innerHTML =
     `<div class="offer sep first"><span>⚡ Abonnements ${providers.length === 1 ? esc(providers[0]) : "d'électricité"}</span><span class="h-bar"></span><span class="cost">Coût</span><span class="per100">€/100 km</span></div>` +
     elecs.map(line).join("") + `<div class="offer sep"><span>⛽ Équivalents thermiques</span></div>` + fuelsSorted.map(line).join("") +
+    (o.alerts || []).map(t => `<p class="offer-alert">⚠️ ${esc(t)}</p>`).join("") +
     `<details class="cal notes-fold"${offerNotesOpen ? " open" : ""}><summary><span class="chev">▸</span> Méthode de calcul</summary><ul class="notes">
     <li>Coût de l'énergie seule (kWh facturés = kWh batterie × ${fr(coef, 2)}), abonnements non compris ; écarts calculés par rapport à Tempo.</li>
     ${offers.map(x => Offers.method(x, ctx)).filter(Boolean).map(t => `<li>${esc(t)}</li>`).join("\n    ")}
+    <li>Prix du kWh : tarifs réglementés publiés par la CRE (Base, Heures creuses) et grille d'EDF (offres Zen), pour ${o.kva} kVA${o.kva_default ? " (puissance par défaut : renseigner SUBSCRIBED_KVA dans .env)" : ""},
+      en vigueur le jour de chaque recharge ; un prix renseigné dans .env les remplace.</li>
     <li>Les offres à plusieurs prix sont réparties au prorata du temps de charge.</li>
     <li>€/100 km : Tempo selon l'indicateur du Sheet (km compteur entre recharges) ; les autres offres d'électricité au même kilométrage ; carburants = consommation × prix moyen.</li>
     <li>Coût des carburants : ${fr(km, 0)} km parcourus sur la période (${kmSource}) ; prix moyen du carburant relu chaque jour.</li></ul></details>`;

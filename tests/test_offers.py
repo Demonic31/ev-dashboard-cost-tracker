@@ -8,7 +8,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "web"))
-from offers import load_offers  # noqa: E402  pylint: disable=wrong-import-position
+from offers import load_offers, price_offers  # noqa: E402  pylint: disable=wrong-import-position
+from tariffs import Tariffs  # noqa: E402  pylint: disable=wrong-import-position
 
 TARIFFS = os.path.join(ROOT, "tariffs")
 TEMPO = {"id": "ref", "name": "Réf", "color": "--accent", "cost": "sheet"}
@@ -30,18 +31,38 @@ class Offers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, message):
             self.load(offer)
 
-    def test_edf_file(self):
-        offers = load_offers(TARIFFS, {"BASE_PRICE_KWH": "0,1985", "ZEN_LOW_PRICE_KWH": "0.1"})
-        self.assertEqual([o["id"] for o in offers], ["tempo", "base", "heures-creuses", "zen-week-end", "zen-flex"])
-        by_id = {o["id"]: o for o in offers}
-        self.assertEqual(by_id["base"]["prices"], {"all": [{"since": None, "price": 0.1985}]})
-        self.assertEqual(by_id["base"]["missing"], [])
-        self.assertEqual(by_id["zen-week-end"]["missing"], ["ZEN_LOW_PRICE_KWH", "ZEN_HIGH_PRICE_KWH"])
+    def official(self):
+        tariffs = Tariffs("", start=False)
+        tariffs.grids["cre_base"] = {
+            "2026-02-01": {"since": "2026-02-01", "kva": {"6": {"all": 0.1940}, "12": {"all": 0.1927}}},
+            "2026-08-01": {"since": "2026-08-01", "kva": {"6": {"all": 0.2001}, "12": {"all": 0.1985}}}}
+        return tariffs
 
-    def test_example_env_prices_every_offer(self):
-        with open(os.path.join(ROOT, ".env.example"), encoding="utf-8") as f:
-            env = dict(line.strip().split("=", 1) for line in f if "=" in line and not line.startswith("#"))
-        self.assertFalse([o["id"] for o in load_offers(TARIFFS, env) if o.get("missing")])
+    def priced(self, kva, env=None):
+        return {o["id"]: o for o in price_offers(load_offers(TARIFFS, env or {}), self.official(), kva)}
+
+    def test_edf_file(self):
+        offers = load_offers(TARIFFS, {})
+        self.assertEqual([o["id"] for o in offers], ["tempo", "base", "heures-creuses", "zen-week-end", "zen-flex"])
+        for offer in offers[1:]:
+            self.assertTrue(all("source" in s and "env" in s for s in offer["price_specs"].values()), offer["id"])
+
+    def test_official_prices_follow_subscribed_power(self):
+        self.assertEqual(self.priced(12)["base"]["prices"]["all"],
+                         [{"since": "2026-02-01", "price": 0.1927}, {"since": "2026-08-01", "price": 0.1985}])
+        self.assertEqual(self.priced(6)["base"]["prices"]["all"][-1]["price"], 0.2001)
+
+    def test_env_price_wins_and_reports_the_gap(self):
+        base = self.priced(12, {"BASE_PRICE_KWH": "0,1985"})["base"]
+        self.assertEqual((base["prices"]["all"], base["outdated"]), ([{"since": None, "price": 0.1985}], []))
+        base = self.priced(6, {"BASE_PRICE_KWH": "0.1985"})["base"]
+        self.assertEqual(base["outdated"], ["BASE_PRICE_KWH = 0,1985 au lieu de 0,2001"])
+
+    def test_missing_prices(self):
+        self.assertEqual(self.priced(12)["zen-flex"]["missing"], "tarif officiel pas encore lu")
+        self.assertEqual(self.priced(36)["base"]["missing"], "offre non proposée en 36 kVA")
+        test = price_offers(self.load(OFFER, env={"T_HC": "0.1"}), self.official(), 12)[1]
+        self.assertEqual(test["missing"], "Renseigner T_HC / T_HP dans .env")
 
     def test_selection(self):
         ids = [o["id"] for o in load_offers(TARIFFS, {"OFFERS": "zen-flex, base"})]
@@ -55,7 +76,7 @@ class Offers(unittest.TestCase):
     def test_env_price_overrides_history(self):
         history = [{"since": "2026-08-01", "price": 0.3}, {"since": "2026-02-01", "price": 0.2}]
         offer = dict(OFFER, prices={"hc": {"env": "T_HC", "history": history}, "hp": {"history": history}})
-        prices = self.load(offer, env={"T_HC": "0.1"})[1]["prices"]
+        prices = price_offers(self.load(offer, env={"T_HC": "0.1"}), self.official(), 12)[1]["prices"]
         self.assertEqual(prices["hc"], [{"since": None, "price": 0.1}])
         self.assertEqual([p["since"] for p in prices["hp"]], ["2026-02-01", "2026-08-01"])
 
@@ -70,6 +91,7 @@ class Offers(unittest.TestCase):
         self.refused("sans calendrier", rules=[{"calendar": True, "price": "hc"}, {"price": "hp"}])
         self.refused("« {price.x} » inconnu", detail=["{price.x}"])
         self.refused("invalide", hours={"nuit": [[22, 30]]})
+        self.refused("source « cre_base.hc » inconnue", prices={"hc": {"source": "cre_base.hc"}, "hp": {"env": "T_HP"}})
         self.refused("calendrier « autre » inconnu", calendar={"source": "autre", "type": "a", "label": "b"})
 
     def test_duplicate_and_missing_reference(self):
