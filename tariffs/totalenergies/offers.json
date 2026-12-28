@@ -1,0 +1,59 @@
+{
+  "provider": "TotalEnergies",
+  "offers": [
+    {
+      "id": "te-charge-heures",
+      "name": "Charge'Heures",
+      "color": "--rose",
+      "prices": {
+        "hsc": { "source": "te_charge_heures.hsc" },
+        "hc": { "source": "te_charge_heures.hc" },
+        "hp": { "source": "te_charge_heures.hp" }
+      },
+      "hours": { "hsc": [[2, 6]], "hc": [[23, 2], [6, 7]] },
+      "rules": [
+        { "hours": "hsc", "price": "hsc", "part": "en heures super creuses" },
+        { "hours": "hc", "price": "hc", "part": "en heures creuses" },
+        { "price": "hp", "part": "en heures pleines" }
+      ],
+      "detail": [
+        "🔌 Super creuses {hours.hsc} {price.hsc} €/kWh",
+        "HC {hours.hc} {price.hc} · HP {price.hp} €/kWh",
+        "{split}"
+      ],
+      "method": "Charge'Heures (TotalEnergies) : heures creuses et super creuses fixées par l'offre, les mêmes pour tous les compteurs."
+    },
+    {
+      "id": "te-heures-eco-plus",
+      "name": "Heures Eco+",
+      "color": "--olive",
+      "prices": {
+        "vigilance": { "source": "te_heures_eco_plus.vigilance" },
+        "hc": { "source": "te_heures_eco_plus.hc" },
+        "hp": { "source": "te_heures_eco_plus.hp" }
+      },
+      "hours": { "vigilance": [[7, 10], [17, 20]] },
+      "calendar": {
+        "source": "te_eclair",
+        "type": "eclair",
+        "from": "10-15",
+        "to": "04-15",
+        "guess_tempo": "ROUGE",
+        "label": "Jours Éclair : historique TotalEnergies"
+      },
+      "rules": [
+        { "calendar": true, "hours": "vigilance", "price": "vigilance", "part": "en heures de vigilance" },
+        { "hours": "meter", "price": "hc", "part": "en heures creuses" },
+        { "price": "hp", "part": "en heures pleines" }
+      ],
+      "parts": ["en heures creuses", "en heures pleines", "en heures de vigilance"],
+      "detail": [
+        "HP {price.hp} · HC {hours.meter} {price.hc} €/kWh",
+        "⚡ Jours Éclair, vigilance {hours.vigilance} {price.vigilance} €/kWh",
+        "{split}",
+        "{calendar}"
+      ],
+      "method": "Heures Eco+ (TotalEnergies) : mêmes heures creuses que Tempo (HC {hours.meter}), et 20 jours Éclair par an, de mi-octobre à mi-avril, annoncés la veille, où le kWh est très cher aux heures de vigilance ({hours.vigilance}). Leur liste est relue chaque jour sur le site de TotalEnergies ; un jour récent pas encore publié est approché par la couleur Tempo (Rouge = Éclair)."
+    }
+  ]
+}

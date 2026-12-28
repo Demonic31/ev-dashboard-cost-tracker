@@ -154,9 +154,9 @@ function renderSources() {
       "calendrier des jours Éco, Sobriété et Bonus (API du site EDF, non documentée)",
       data.offers.flex_days.fetched_at ? `relu le ${stamp(data.offers.flex_days.fetched_at)} (${Object.keys(data.offers.flex_days.days).length} jours connus)`
         : esc(data.offers.flex_days.error || "")) : "",
-    ...(data.offers?.sources || []).map(x => item(`Tarifs : ${link(x.url, x.name)}`,
-      x.since ? `prix du kWh en vigueur depuis le ${dshort(x.since)}` : "prix du kWh",
-      x.fetched_at ? `relu le ${stamp(x.fetched_at)}` : "", x.error ? esc(`dernière lecture en échec : ${x.error}`) : "")),
+    ...(data.offers?.sources || []).map(x => item(`${x.calendar ? "Calendrier" : "Tarifs"} : ${link(x.url, x.name)}`,
+      x.calendar ? "calendrier des jours Éclair (offre Heures Eco+)" : x.since ? `prix du kWh en vigueur depuis le ${dshort(x.since)}` : "prix du kWh",
+      esc(x.credit || ""), x.fetched_at ? `relu le ${stamp(x.fetched_at)}` : "", x.error ? esc(`dernière lecture en échec : ${x.error}`) : "")),
     item(`Carburants : ${link("https://www.prix-carburants.gouv.fr/rubrique/opendata/", "prix-carburants.gouv.fr")}`,
       "prix moyens du jour et archives journalières officielles" + (days ? ` (${days} jour${days > 1 ? "s" : ""} de recharge)` : ""), ...fuelLines),
   ].join("");
@@ -217,11 +217,13 @@ function renderSettings() {
   const option = (group, id, name, note, checked, { fixed, off } = {}) => `<li><label class="opt${off ? " off" : ""}${fixed ? " fixed" : ""}">
     <input type="checkbox" name="${group}" value="${esc(id)}"${checked ? " checked" : ""}${fixed ? " disabled" : ""}>
     <span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ""}</span></label></li>`;
-  const several = new Set(s.offers.map(o => o.provider)).size > 1;
+  // offres regroupées par fournisseur, à déplier pour accéder aux cases ; un seul fournisseur : liste simple
+  const providers = [...new Set(s.offers.map(o => o.provider))];
+  const offerList = list => `<ul>${list.map(o => option(o.fixed ? "" : "offers", o.id, o.name,
+    o.fixed ? "référence des écarts, toujours affichée" : o.missing, o.fixed || s.values.offers.includes(o.id), { fixed: o.fixed, off: !!o.missing })).join("")}</ul>`;
   const periods = [...document.getElementById("preset").options].filter(p => p.value !== "custom");
-  settingsForm.innerHTML = `<h3>Offres d'électricité comparées</h3><ul>${s.offers.map(o =>
-      option(o.fixed ? "" : "offers", o.id, several ? `${o.provider} · ${o.name}` : o.name,
-             o.fixed ? "référence des écarts, toujours affichée" : o.missing, o.fixed || s.values.offers.includes(o.id), { fixed: o.fixed, off: !!o.missing })).join("")}</ul>
+  settingsForm.innerHTML = `<h3>Offres d'électricité comparées</h3>${providers.length === 1 ? offerList(s.offers) : providers.map(p =>
+      `<details class="provider"><summary><span class="chev">▸</span> ${esc(p)}<small></small></summary>${offerList(s.offers.filter(o => o.provider === p))}</details>`).join("")}
     <h3>Équivalents carburant</h3>${s.fuels.length ? `<ul>${s.fuels.map(f => option("fuels", f.key, fuelLabel(f),
       num(f.l100) ? `${fr(f.l100, 1)} L/100 km` : "consommation à renseigner dans PETROL_FUELS (.env)", s.values.fuels.includes(f.key), { off: !num(f.l100) })).join("")}</ul>` : ""}
     <p class="hint">Tout décocher masque les équivalents carburant dans toute la page.</p>
@@ -232,11 +234,20 @@ function renderSettings() {
     <p id="settingsError" role="alert" hidden></p>
     <div class="actions"><button type="button" id="resetSettings" title="Revenir aux valeurs du fichier .env">Réinitialiser</button>
       <button type="submit" class="primary">Enregistrer</button></div>`;
+  countOffers();
   document.getElementById("setPeriod").value = s.values.period;
   const same = Object.keys(s.defaults).every(k => String(s.values[k]) === String(s.defaults[k]));
   document.getElementById("resetSettings").disabled = same;
   document.getElementById("resetSettings").addEventListener("click", () => saveSettings({ reset: true }));
 }
+// Nombre d'offres cochées en face de chaque fournisseur, visible sans le déplier
+function countOffers() {
+  settingsForm.querySelectorAll(".provider").forEach(d => {
+    const boxes = [...d.querySelectorAll("input")], n = boxes.filter(i => i.checked).length;
+    d.querySelector("summary small").textContent = `${n} sur ${boxes.length} cochée${n > 1 ? "s" : ""}`;
+  });
+}
+settingsForm.addEventListener("change", countOffers);
 async function saveSettings(values) {
   const err = document.getElementById("settingsError"), buttons = [...settingsForm.querySelectorAll("button")];
   const disabled = buttons.map(b => b.disabled);
@@ -434,22 +445,24 @@ function renderOffers() {
       .filter(([, p]) => p).map(([dot, p]) => `${dot} ${p} %`).join(" ") + " sur la période" : "";
   // Offres d'électricité : descriptions de tariffs/, calcul commun dans offers.js ; Tempo garde le coût du Sheet
   const offers = o.elec || [];
-  const ctx = { meterHours: data.hc_hours, colors: data.colors, calendars: { zen_flex: o.flex_days?.days }, format: v => fr(v, 4) };
+  const tempoDays = Object.fromEntries(data.colors.map(c => [c.day, c.color]));
+  const ctx = { meterHours: data.hc_hours, colors: data.colors, calendars: { ...o.calendars, zen_flex: o.flex_days?.days, tempo: tempoDays }, format: v => fr(v, 4) };
   const charges = rows.map(r => {
     const s = TRANCHES.map((_, i) => num(r[C.slots + i])), bat = s.reduce((a, b) => a + b, 0);
     return { start: r[C.start], end: r[2], kwh: num(r[C.kwh]), offPeakShare: bat ? (s[0] + s[2] + s[4]) / bat : 1 };
   });
   // prix affichés : ceux de la fin de la période, sans dépasser aujourd'hui
   const today = iso(new Date()), priceDay = view.to && view.to < today ? view.to : today;
+  const providers = [...new Set(offers.map(x => x.provider))];
+  const provider = x => providers.length > 1 ? x.provider : "";
   const list = offers.map(x => {
-    if (x.cost === "sheet") return { name: x.name, sub: tempoPrices(view.to, tempoMix), cost: ref, per100: ref100, color: x.color, group: "ref" };
-    if (x.missing) return { name: x.name, missing: x.missing, raw: true, group: "elec" };
+    if (x.cost === "sheet") return { name: x.name, provider: provider(x), sub: tempoPrices(view.to, tempoMix), cost: ref, per100: ref100, color: x.color, group: "ref" };
+    if (x.missing) return { name: x.name, provider: provider(x), missing: x.missing, raw: true, group: "elec" };
     const res = Offers.compute(x, charges, ctx), since = Offers.sinceAt(x, priceDay);
     const tariff = since ? `\nTarif ${o.kva} kVA en vigueur depuis le ${dshort(since)}` +
-      (res.before ? ` (premier connu, appliqué aussi à ${res.before} recharge${res.before > 1 ? "s" : ""} plus ancienne${res.before > 1 ? "s" : ""})` : "") : "";
-    return { name: x.name, sub: Offers.detail(x, ctx, priceDay, res) + tariff, cost: res.cost, per100: elec100(res.cost), color: x.color, group: "elec" };
+      (res.before ? ` (${res.before} recharge${res.before > 1 ? "s" : ""} d'avant le premier tarif connu, comptée${res.before > 1 ? "s" : ""} à ce premier tarif)` : "") : "";
+    return { name: x.name, provider: provider(x), sub: Offers.detail(x, ctx, priceDay, res) + tariff, cost: res.cost, per100: elec100(res.cost), color: x.color, group: "elec" };
   });
-  const providers = [...new Set(offers.map(x => x.provider))];
   (o.fuels || []).forEach(f => {
     const cur = f.current, color = f.key === "gazole" ? "--diesel" : "--petrol";
     if (num(f.l100) && cur && !cur.error)
@@ -475,12 +488,13 @@ function renderOffers() {
     return `<small class="delta ${d > 0.005 ? "up" : d < -0.005 ? "down" : ""}">${s}${eur(Math.abs(d))} (${s}${fr(Math.abs(pct), 0)} %)</small>`;
   };
   const line = x => {
-    if (x.missing) return `<div class="offer"><div class="name"><span class="nm">${x.name}</span></div><div class="missing">${x.raw ? esc(x.missing) : `Renseigner ${esc(x.missing)} dans .env`}</div></div>`;
+    const name = `<span class="nm">${x.name}${x.provider ? `<i>${esc(x.provider)}</i>` : ""}</span>`;
+    if (x.missing) return `<div class="offer"><div class="name">${name}</div><div class="missing">${x.raw ? esc(x.missing) : `Renseigner ${esc(x.missing)} dans .env`}</div></div>`;
     const isRef = x.group === "ref";
     const badge = (isRef ? `<span class="badge cur" title="Ton abonnement actuel, référence des écarts">offre actuelle</span>` : "") +
       (x === cheapest ? `<span class="badge" title="Offre d'électricité la moins chère sur la période">la moins chère</span>` : "");
     // détail du tarif en info-bulle au survol, ou affiché sous le nom d'un appui sur la ligne (écrans tactiles)
-    return `<div class="offer${isRef ? " ref" : ""}" title="${esc(x.sub)}"><div class="name"><span class="nm">${x.name}</span>${badge && `<span class="badges">${badge}</span>`}<small>${esc(x.sub)}</small></div>
+    return `<div class="offer${isRef ? " ref" : ""}" title="${esc(x.sub)}"><div class="name">${name}${badge && `<span class="badges">${badge}</span>`}<small>${esc(x.sub)}</small></div>
       <div class="track"><span style="width:${100 * x.cost / max}%;background:${css(x.color)}"></span></div>
       <div class="cost">${eur(x.cost)}${isRef ? "" : delta(x.cost, ref)}</div>
       <div class="per100">${x.per100 == null ? "–" : eur(x.per100)}${isRef ? "" : delta(x.per100, ref100)}</div></div>`;
@@ -494,7 +508,7 @@ function renderOffers() {
     `<details class="cal notes-fold"${offerNotesOpen ? " open" : ""}><summary><span class="chev">▸</span> Méthode de calcul</summary><ul class="notes">
     <li>Coût de l'énergie seule (kWh facturés = kWh batterie × ${fr(coef, 2)}), abonnements non compris ; écarts calculés par rapport à Tempo.</li>
     ${offers.map(x => Offers.method(x, ctx)).filter(Boolean).map(t => `<li>${esc(t)}</li>`).join("\n    ")}
-    <li>Prix du kWh : tarifs réglementés publiés par la CRE (Base, Heures creuses) et grille d'EDF (offres Zen), pour ${o.kva} kVA${o.kva_default ? " (puissance par défaut : renseigner SUBSCRIBED_KVA dans .env)" : ""},
+    <li>Prix du kWh : tarifs réglementés publiés par la CRE (Base, Heures creuses) et grilles des fournisseurs (${providers.map(p => p === "EDF" ? "EDF pour les offres Zen" : esc(p)).join(", ")}), pour ${o.kva} kVA${o.kva_default ? " (puissance par défaut : renseigner SUBSCRIBED_KVA dans .env)" : ""},
       en vigueur le jour de chaque recharge ; un prix renseigné dans .env les remplace.</li>
     <li>Les offres à plusieurs prix sont réparties au prorata du temps de charge.</li>
     <li>€/100 km : Tempo selon l'indicateur du Sheet (km compteur entre recharges) ; les autres offres d'électricité au même kilométrage${fuelsSorted.length ? " ; carburants = consommation × prix moyen" : ""}.</li>

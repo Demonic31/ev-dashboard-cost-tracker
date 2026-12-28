@@ -949,6 +949,8 @@ def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kw
                                             kva=kva, kva_default=not os.environ.get("SUBSCRIBED_KVA", "").strip(),
                                             sources=tariffs.sources(), alerts=tariffs.alerts(sheet["tempo_prices"], shown, kva),
                                             flex_days=flex_days.get() if any(map(uses_flex, shown)) else None,
+                                            calendars={c: tariffs.calendar(c) for c in
+                                                       {o["calendar"]["source"] for o in shown if "calendar" in o} - {"zen_flex", "tempo"}},
                                             fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
                                                                 else None) for f in fuels if f["key"] in prefs["fuels"]]),
                                 settings=dict(values=prefs, defaults=settings.defaults, offers=[

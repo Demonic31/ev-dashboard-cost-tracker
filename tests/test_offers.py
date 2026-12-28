@@ -41,11 +41,13 @@ class Offers(unittest.TestCase):
     def priced(self, kva, env=None):
         return {o["id"]: o for o in price_offers(load_offers(TARIFFS, env or {}), self.official(), kva)}
 
-    def test_edf_file(self):
+    def test_provided_files(self):
         offers = load_offers(TARIFFS, {})
-        self.assertEqual([o["id"] for o in offers], ["tempo", "base", "heures-creuses", "zen-week-end", "zen-flex"])
+        self.assertEqual([o["id"] for o in offers], ["tempo", "base", "heures-creuses", "zen-week-end", "zen-flex", "gdb-novafixe",
+                                                    "octopus-go", "octosaisons", "te-charge-heures", "te-heures-eco-plus"])
         for offer in offers[1:]:
-            self.assertTrue(all("source" in s and "env" in s for s in offer["price_specs"].values()), offer["id"])
+            self.assertTrue(all(("history" if offer["provider"] == "Octopus Energy" else "source") in s for s in offer["price_specs"].values()), offer["id"])
+            self.assertEqual(all("env" in s for s in offer["price_specs"].values()), offer["provider"] == "EDF", offer["id"])
 
     def test_official_prices_follow_subscribed_power(self):
         self.assertEqual(self.priced(12)["base"]["prices"]["all"],
@@ -67,7 +69,8 @@ class Offers(unittest.TestCase):
     def test_selection(self):
         offers = load_offers(TARIFFS, {})
         self.assertEqual(default_ids(offers, {"OFFERS": "zen-flex, base"}), ["base", "zen-flex"])
-        self.assertEqual(default_ids(offers, {}), ["base", "heures-creuses", "zen-week-end", "zen-flex"])
+        self.assertEqual(default_ids(offers, {}), ["base", "heures-creuses", "zen-week-end", "zen-flex", "gdb-novafixe", "octopus-go", "octosaisons",
+                                                   "te-charge-heures", "te-heures-eco-plus"])
         with self.assertRaisesRegex(ValueError, "inconnue « zen »"):
             default_ids(offers, {"OFFERS": "zen"})
 

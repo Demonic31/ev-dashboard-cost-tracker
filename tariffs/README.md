@@ -37,7 +37,7 @@ Chaque fournisseur a son dossier : `tariffs/<fournisseur>/offers.json`. Le fichi
 | `detail` | Lignes de l'info-bulle : `{price.x}`, `{hours.x}`, `{split}` (répartition de la période), `{calendar}` |
 | `parts` | Facultatif : ordre des parts dans `{split}` |
 | `method` | Facultatif : texte ajouté à « Méthode de calcul » |
-| `calendar` | Facultatif : jours particuliers lus par le serveur (voir Zen Flex) |
+| `calendar` | Facultatif : jours particuliers lus par le serveur (voir Zen Flex et Heures Eco+) |
 | `subscription` | Facultatif : abonnement mensuel par puissance, ex. `{"6": 15.5}`. Pas encore utilisé dans le calcul |
 | `cost` | `"sheet"` : coût calculé par le Sheet. Réservé à l'offre de référence (Tempo), une seule en tout |
 
@@ -67,6 +67,13 @@ La ligne de la grille est choisie par `SUBSCRIBED_KVA`.
 | `cre_tempo` | `bleu_hc`, `bleu_hp`, `blanc_hc`… | CSV de la CRE (sert à vérifier la grille du Sheet) |
 | `edf_zen_hc` | `low`, `high` | Grille PDF d'EDF |
 | `edf_zen_flex` | `eco_hc`, `eco_hp`, `sob_hc`, `sob_hp` | Grille PDF d'EDF |
+| `te_charge_heures` | `hsc`, `hc`, `hp` | Grille PDF de TotalEnergies |
+| `te_heures_eco_plus` | `hc`, `hp`, `vigilance` | Grille PDF de TotalEnergies |
+| `gdb_novafixe` | `hc`, `hp` | Relevés du comparateur energie-info.fr, republiés par Boncourant (la date est celle du premier relevé à ce prix) |
+
+Calendriers (`calendar.source`) : `zen_flex` (type `sobriete`, API du site EDF) et `te_eclair` (type `eclair`, page « historique » de TotalEnergies) et `tempo` (type `BLEU`, `BLANC` ou `ROUGE`, couleurs du Sheet).
+
+Les prix d'Octopus Energy sont écrits à la main (`history`) : à chaque nouvelle grille, ajouter une ligne `{ "since", "price" }` par tranche dans `octopus/offers.json`, sans effacer les anciennes.
 
 ## Ajouter une offre
 
