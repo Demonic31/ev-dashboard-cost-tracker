@@ -898,6 +898,7 @@ def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kw
                     data = dict(sheet, season=season.get(force=force), battery_kwh=battery_kwh,
                                 vehicle={"name": vehicle_name} if vehicle_name else source.name(force=force),
                                 health=source.health(force=force), car=car_state, charge_curves=charge_curves,
+                                connection=source.connection(force=force),
                                 charge_estimate=charge_estimate(car_state, charge_curves),
                                 # carburants de référence avec leur prix du jour (si la consommation est connue)
                                 offers=dict(offers, flex_days=flex_days.get() if flex_days else None, fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]

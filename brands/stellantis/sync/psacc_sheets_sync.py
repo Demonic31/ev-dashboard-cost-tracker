@@ -35,6 +35,10 @@ DATE_FMT = "%Y-%m-%d %H:%M:%S"
 TRIP_MAX_GAP_H = 2
 TRIP_MAX_SPEED = 150
 
+# psacc renouvelle son jeton au moins toutes les 8 h et réécrit alors config.json ; au-delà de ce délai, Stellantis
+# le refuse ou est injoignable
+TOKEN_MAX_AGE_H = 9
+
 TAB_COLORS = "Couleurs Tempo"
 TAB_CHARGES = "Recharges"
 TAB_TRIPS = "Trajets"
@@ -426,8 +430,21 @@ def drop_overlapping_manual(trip_rows, existing):
     return kept
 
 
+def warn_if_disconnected(config_dir, now):
+    """Signale une connexion à la voiture perdue d'après la date de config.json (contenu jamais lu : jetons)."""
+    try:
+        last_ok = datetime.fromtimestamp(os.path.getmtime(os.path.join(config_dir, "config.json")), UTC)
+    except OSError as exc:
+        log.warning("connexion à la voiture : config.json illisible (%s)", exc)
+        return
+    if now - last_ok > timedelta(hours=TOKEN_MAX_AGE_H):
+        log.warning("connexion à la voiture perdue : dernier contact le %s ; se reconnecter dans psacc "
+                    "(/config_login) puis le redémarrer", fmt_paris(last_ok))
+
+
 def run_once(cfg, dry_run):
     now = datetime.now(UTC)
+    warn_if_disconnected(cfg["config_dir"], now)
     with tempfile.TemporaryDirectory() as tmp:
         conn = open_db_snapshot(cfg["config_dir"], tmp)
         try:

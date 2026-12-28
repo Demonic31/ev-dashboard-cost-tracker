@@ -127,6 +127,7 @@ data = {
     "battery_kwh": BAT,
     "vehicle": {"name": "Peugeot e-208"},
     "health": {"soh": 97.0, "fetched_at": now, "note": "indicateur Stellantis (résistance interne) relevé par psacc"},
+    "connection": {"ok": True, "last_ok": now, "help": ""},
     "car": {"level": round(level), "autonomy": round(2.9 * level), "updated_at": "2026-11-05 21:00:40+00:00", "status": "charging",
             "plugged": True, "charging_rate": 11, "remaining_hours": 4.5, "mileage": round(odo, 1),
             "mileage_at": "2026-11-05 20:41:12+00:00"},

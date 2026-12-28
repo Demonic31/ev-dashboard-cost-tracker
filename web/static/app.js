@@ -217,6 +217,20 @@ function setupDialog(id, openerId, closeId, render) {
 setupDialog("sources", "openSources", "closeSources", renderSources);
 setupDialog("changelog", "appVersion", "closeChangelog", renderChangelog);
 
+// Connexion à la voiture en panne : les données affichées ne bougent plus, il faut le dire
+let connectionHtml = "";
+function renderConnection() {
+  const el = document.getElementById("connection"), c = data.connection;
+  el.hidden = !c || !!c.error || c.ok !== false;
+  if (el.hidden) return;
+  const last = new Date(c.last_ok);
+  const html = `⚠️ <b>Connexion à la voiture perdue</b> : dernier contact le ${last.toLocaleDateString("fr-FR",
+    { day: "2-digit", month: "2-digit" })} à ${hm(last)}. Les trajets et les recharges ne sont plus enregistrés.
+    <small>${esc(c.help)}</small>`;
+  // réécrit seulement s'il change : sinon les lecteurs d'écran l'annonceraient à chaque actualisation
+  if (html !== connectionHtml) el.innerHTML = connectionHtml = html;
+}
+
 function renderCar() {
   const el = document.getElementById("car"), c = data.car || {};
   el.hidden = data.car === null;  // donnée que la source de la marque ne fournit pas
@@ -913,7 +927,7 @@ async function load(force = false) {
     err.style.display = "none";
     document.getElementById("fetched").textContent = "Données du Sheet au " + new Date(data.fetched_at).toLocaleString("fr-FR");
     document.getElementById("logout").hidden = !data.auth;
-    renderTitle(); renderHealth(); renderCar(); renderLastCharge(); renderSeason(); renderFooter(); render();
+    renderTitle(); renderConnection(); renderHealth(); renderCar(); renderLastCharge(); renderSeason(); renderFooter(); render();
   } catch (e) {
     err.textContent = "Impossible de lire le Google Sheet : " + e.message;
     err.style.display = "block";
