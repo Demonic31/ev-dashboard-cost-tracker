@@ -4,6 +4,11 @@ Résumé de chaque version, affiché dans le dashboard (clic sur le numéro de v
 
 Format : un titre `## <version> — <AAAA-MM-JJ>` par version, puis des puces `- ` d'une ligne (`**gras**` et `` `code` `` acceptés).
 
+## 0.25.0 — 2026-12-28
+- **Offres TotalEnergies** dans le comparatif : Charge'Heures et Heures Eco+, avec leurs prix et les jours Éclair relus chaque jour sur leur site.
+- **Offres Octopus Energy** (Octopus Go et OctoSaisons, prix recopiés des grilles officielles) et **Gaz de Bordeaux** (NovaFixe Élec HP/HC, prix relus chaque jour dans un jeu de données ouvert).
+- **Fournisseur affiché** sous le nom de chaque offre d'électricité, et offres regroupées par fournisseur, à déplier, dans ⚙️ Paramètres.
+
 ## 0.24.0 — 2026-12-28
 - **Menu ⚙️ Paramètres** : choix des offres et des carburants affichés, et de la période à l'ouverture, communs à tous les appareils.
 - **Réinitialiser** revient aux valeurs du `.env` ; `OFFERS` y donne maintenant la sélection par défaut.

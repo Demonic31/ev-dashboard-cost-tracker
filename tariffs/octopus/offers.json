@@ -1,0 +1,138 @@
+{
+  "provider": "Octopus Energy",
+  "offers": [
+    {
+      "id": "octopus-go",
+      "name": "Octopus Go",
+      "color": "--magenta",
+      "prices": {
+        "hc": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.1335 },
+            { "since": "2026-12-07", "price": 0.1379 }
+          ]
+        },
+        "hp": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.2302 },
+            { "since": "2026-12-07", "price": 0.2391 }
+          ]
+        }
+      },
+      "hours": {
+        "hiver": [[23, 7]],
+        "ete": [[1, 6], [13, 16]]
+      },
+      "rules": [
+        {
+          "months": [4, 10],
+          "hours": "ete",
+          "price": "hc",
+          "part": "en heures creuses"
+        },
+        {
+          "months": [11, 3],
+          "hours": "hiver",
+          "price": "hc",
+          "part": "en heures creuses"
+        },
+        {
+          "price": "hp",
+          "part": "en heures pleines"
+        }
+      ],
+      "detail": [
+        "☀️ avr.–oct. HP {price.hp} · HC {hours.ete} {price.hc} €/kWh",
+        "❄️ nov.–mars HP {price.hp} · HC {hours.hiver} {price.hc} €/kWh",
+        "{split}",
+        "Plages indicatives : les heures creuses sont fixées par Enedis pour chaque compteur Linky (voir Méthode de calcul)"
+      ],
+      "method": "Octopus Go (Octopus Energy) : heures creuses fixées par Enedis pour chaque compteur, mêmes plages indicatives que Heures creuses ; offre proposée à partir de 6 kVA. Prix recopiés des grilles officielles d'août et de décembre 2026 : ils ne sont pas relus automatiquement."
+    },
+    {
+      "id": "octosaisons",
+      "name": "OctoSaisons",
+      "color": "--gold",
+      "prices": {
+        "rouge_hp": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.6465 }
+          ]
+        },
+        "ete_hc": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.1356 }
+          ]
+        },
+        "ete_hp": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.1615 }
+          ]
+        },
+        "hiver_hc": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.1615 }
+          ]
+        },
+        "hiver_hp": {
+          "history": [
+            { "since": "2026-08-01", "price": 0.1921 }
+          ]
+        }
+      },
+      "hours": {
+        "nuit": [[21, 7]],
+        "jour": [[7, 21]],
+        "ete": [[21, 7], [11, 17]]
+      },
+      "calendar": {
+        "source": "tempo",
+        "type": "ROUGE",
+        "from": "11-01",
+        "to": "03-31",
+        "label": "Jours rouges : ceux de Tempo"
+      },
+      "rules": [
+        {
+          "calendar": true,
+          "hours": "jour",
+          "price": "rouge_hp",
+          "part": "en heures pleines rouges"
+        },
+        {
+          "months": [4, 10],
+          "hours": "ete",
+          "price": "ete_hc",
+          "part": "en heures creuses"
+        },
+        {
+          "months": [4, 10],
+          "price": "ete_hp",
+          "part": "en heures pleines"
+        },
+        {
+          "hours": "nuit",
+          "price": "hiver_hc",
+          "part": "en heures creuses"
+        },
+        {
+          "price": "hiver_hp",
+          "part": "en heures pleines"
+        }
+      ],
+      "parts": [
+        "en heures creuses",
+        "en heures pleines",
+        "en heures pleines rouges"
+      ],
+      "detail": [
+        "☀️ avr.–oct. HP {price.ete_hp} · HC {hours.ete} {price.ete_hc} €/kWh",
+        "❄️ nov.–mars HP {price.hiver_hp} · HC {hours.nuit} {price.hiver_hc} €/kWh",
+        "🔴 Jours rouges {hours.jour} {price.rouge_hp} €/kWh",
+        "{split}",
+        "{calendar}"
+      ],
+      "method": "OctoSaisons (Octopus Energy, ex-OctoTempo) : heures creuses {hours.ete} d'avril à octobre, {hours.nuit} de novembre à mars, et 22 jours rouges par hiver, les mêmes que Tempo, où le kWh est très cher de {hours.jour}. Prix recopiés de la grille officielle : ils ne sont pas relus automatiquement."
+    }
+  ]
+}

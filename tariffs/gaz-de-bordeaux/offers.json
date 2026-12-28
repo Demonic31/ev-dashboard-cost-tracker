@@ -1,0 +1,47 @@
+{
+  "provider": "Gaz de Bordeaux",
+  "offers": [
+    {
+      "id": "gdb-novafixe",
+      "name": "NovaFixe Élec HP/HC",
+      "color": "--brown",
+      "prices": {
+        "hc": {
+          "source": "gdb_novafixe.hc"
+        },
+        "hp": {
+          "source": "gdb_novafixe.hp"
+        }
+      },
+      "hours": {
+        "hiver": [[23, 7]],
+        "ete": [[1, 6], [13, 16]]
+      },
+      "rules": [
+        {
+          "months": [4, 10],
+          "hours": "ete",
+          "price": "hc",
+          "part": "en heures creuses"
+        },
+        {
+          "months": [11, 3],
+          "hours": "hiver",
+          "price": "hc",
+          "part": "en heures creuses"
+        },
+        {
+          "price": "hp",
+          "part": "en heures pleines"
+        }
+      ],
+      "detail": [
+        "☀️ avr.–oct. HP {price.hp} · HC {hours.ete} {price.hc} €/kWh",
+        "❄️ nov.–mars HP {price.hp} · HC {hours.hiver} {price.hc} €/kWh",
+        "{split}",
+        "Plages indicatives : les heures creuses sont fixées par Enedis pour chaque compteur Linky (voir Méthode de calcul)"
+      ],
+      "method": "NovaFixe Élec (Gaz de Bordeaux), option heures creuses : heures creuses fixées par Enedis pour chaque compteur, mêmes plages indicatives que Heures creuses. Prix relus chaque jour dans les relevés du comparateur du Médiateur national de l'énergie, depuis novembre 2026 ; leur date est celle du premier relevé."
+    }
+  ]
+}

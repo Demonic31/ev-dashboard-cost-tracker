@@ -15,7 +15,7 @@ OFFER_KEYS = {"id", "name", "color", "cost", "prices", "hours", "calendar", "rul
 RULE_KEYS = {"months", "days", "hours", "calendar", "price", "part"}
 CALENDAR_KEYS = {"source", "type", "from", "to", "weekdays_only", "guess_tempo", "label"}
 DAY_KINDS = {"weekend", "holiday"}
-CALENDARS = {"zen_flex"}  # calendriers fournis par le serveur
+CALENDARS = {"zen_flex", "te_eclair", "tempo"}  # calendriers fournis par le serveur (tempo : couleurs du Sheet)
 METER = "meter"  # heures creuses du compteur (onglet Paramètres du Sheet)
 
 

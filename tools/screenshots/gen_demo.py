@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, date
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "web"))
 from offers import default_ids, load_offers, price_offers  # noqa: E402
-from tariffs import CRE_PAGE, EDF_GRID, Tariffs  # noqa: E402
+from tariffs import CRE_PAGE, EDF_GRID, SURVEY_CREDIT, SURVEY_PAGE, TE_GRID, Tariffs  # noqa: E402
 
 # Tarifs en vigueur à la date des captures (9 kVA)
 OFFERS = load_offers(os.path.join(ROOT, "tariffs"), {})
@@ -17,7 +17,10 @@ PREFS = {"offers": default_ids(OFFERS, {}), "fuels": ["sp98", "gazole"], "period
 KVA, TARIFFS = 9, Tariffs("", start=False)
 for source, since, prices in (("cre_base", "2026-08-01", {"all": 0.1985}), ("cre_hphc", "2026-08-01", {"hc": 0.1589, "hp": 0.2142}),
                               ("edf_zen_hc", "2026-09-15", {"low": 0.1762, "high": 0.2359}),
-                              ("edf_zen_flex", "2026-09-15", {"eco_hc": 0.1595, "eco_hp": 0.2142, "sob_hc": 0.2142, "sob_hp": 0.7467})):
+                              ("edf_zen_flex", "2026-09-15", {"eco_hc": 0.1595, "eco_hp": 0.2142, "sob_hc": 0.2142, "sob_hp": 0.7467}),
+                              ("te_charge_heures", "2026-10-01", {"hsc": 0.1335, "hc": 0.1576, "hp": 0.2302}),
+                              ("te_heures_eco_plus", "2026-10-01", {"hc": 0.1455, "hp": 0.1977, "vigilance": 0.6375}),
+                              ("gdb_novafixe", "2026-10-02", {"hc": 0.1528, "hp": 0.2054})):
     TARIFFS.grids[source] = {since: {"since": since, "kva": {str(KVA): prices}}}
 
 random.seed(208)
@@ -154,7 +157,13 @@ data = {
                "kva": KVA, "kva_default": False, "alerts": [],
                "sources": [{"name": n, "url": u, "since": d, "fetched_at": now} for n, u, d in (
                    ("CRE, option Base", CRE_PAGE, "2026-08-01"), ("CRE, option Heures creuses", CRE_PAGE, "2026-08-01"),
-                   ("CRE, option Tempo", CRE_PAGE, "2026-08-01"), ("EDF, offres Zen", EDF_GRID, "2026-09-15"))],
+                   ("CRE, option Tempo", CRE_PAGE, "2026-08-01"), ("EDF, offres Zen", EDF_GRID, "2026-09-15"),
+                   ("TotalEnergies, Charge'Heures", TE_GRID.format("charge-heures"), "2026-10-01"),
+                   ("TotalEnergies, Heures Eco+", TE_GRID.format("heures-eco-plus"), "2026-10-01"))]
+               + [{"name": "Gaz de Bordeaux, NovaFixe Élec", "url": SURVEY_PAGE, "since": "2026-10-02", "fetched_at": now,
+                   "credit": SURVEY_CREDIT.format("30/10/2026")}],
+               "calendars": {"te_eclair": {"2026-10-30": "normal", "2026-11-02": "normal", "2026-11-03": "eclair", "2026-11-04": "normal",
+                                           "2026-11-05": "normal"}},
                "flex_days": {"days": {"2026-10-30": "eco", "2026-11-02": "eco", "2026-11-03": "sobriete", "2026-11-04": "eco",
                                       "2026-11-05": "eco"}, "since": "2023-11-01", "fetched_at": now},
                "fuels": [{"key": "sp98", "name": "SP98", "l100": 7.0, "current": cur("sp98", "SP98")},
