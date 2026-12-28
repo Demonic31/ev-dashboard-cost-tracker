@@ -203,9 +203,66 @@ function setupDialog(id, openerId, closeId, render) {
   dlg.addEventListener("click", e => { if (e.target === dlg) close(); });  // clic sur le fond
   dlg.addEventListener("cancel", e => { e.preventDefault(); close(); });   // touche Échap
   window.addEventListener("popstate", () => { if (dlg.open) dlg.close(); });
+  return close;
 }
 setupDialog("sources", "openSources", "closeSources", renderSources);
 setupDialog("changelog", "appVersion", "closeChangelog", renderChangelog);
+
+// Paramètres : préférences d'affichage enregistrées sur le serveur, donc communes à tous les appareils. Le serveur ne
+// renvoie ensuite que les offres et carburants choisis : le reste de la page n'a pas à connaître ces réglages.
+const settingsForm = document.getElementById("settingsForm");
+function renderSettings() {
+  const s = data.settings;
+  if (!s) { settingsForm.innerHTML = `<p class="hint">Paramètres indisponibles : recharger la page.</p>`; return; }
+  const option = (group, id, name, note, checked, { fixed, off } = {}) => `<li><label class="opt${off ? " off" : ""}${fixed ? " fixed" : ""}">
+    <input type="checkbox" name="${group}" value="${esc(id)}"${checked ? " checked" : ""}${fixed ? " disabled" : ""}>
+    <span>${esc(name)}${note ? `<small>${esc(note)}</small>` : ""}</span></label></li>`;
+  const several = new Set(s.offers.map(o => o.provider)).size > 1;
+  const periods = [...document.getElementById("preset").options].filter(p => p.value !== "custom");
+  settingsForm.innerHTML = `<h3>Offres d'électricité comparées</h3><ul>${s.offers.map(o =>
+      option(o.fixed ? "" : "offers", o.id, several ? `${o.provider} · ${o.name}` : o.name,
+             o.fixed ? "référence des écarts, toujours affichée" : o.missing, o.fixed || s.values.offers.includes(o.id), { fixed: o.fixed, off: !!o.missing })).join("")}</ul>
+    <h3>Équivalents carburant</h3>${s.fuels.length ? `<ul>${s.fuels.map(f => option("fuels", f.key, fuelLabel(f),
+      num(f.l100) ? `${fr(f.l100, 1)} L/100 km` : "consommation à renseigner dans PETROL_FUELS (.env)", s.values.fuels.includes(f.key), { off: !num(f.l100) })).join("")}</ul>` : ""}
+    <p class="hint">Tout décocher masque les équivalents carburant dans toute la page.</p>
+    <h3><label for="setPeriod">Période à l'ouverture</label></h3>
+    <select id="setPeriod"><option value="">Dernière choisie sur l'appareil</option>${periods.map(p =>
+      `<option value="${p.value}">${esc(p.textContent)}</option>`).join("")}</select>
+    <p class="hint">Réglages communs à tous les appareils. Prix, consommations et puissance se règlent dans .env.</p>
+    <p id="settingsError" role="alert" hidden></p>
+    <div class="actions"><button type="button" id="resetSettings" title="Revenir aux valeurs du fichier .env">Réinitialiser</button>
+      <button type="submit" class="primary">Enregistrer</button></div>`;
+  document.getElementById("setPeriod").value = s.values.period;
+  const same = Object.keys(s.defaults).every(k => String(s.values[k]) === String(s.defaults[k]));
+  document.getElementById("resetSettings").disabled = same;
+  document.getElementById("resetSettings").addEventListener("click", () => saveSettings({ reset: true }));
+}
+async function saveSettings(values) {
+  const err = document.getElementById("settingsError"), buttons = [...settingsForm.querySelectorAll("button")];
+  const disabled = buttons.map(b => b.disabled);
+  buttons.forEach(b => { b.disabled = true; });
+  err.hidden = true;
+  try {
+    const resp = await fetch("api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
+    if (resp.status === 401) { location.href = "login"; return; }  // session expirée
+    const saved = await resp.json();
+    if (!resp.ok) throw new Error(saved.error || resp.status);
+    // une nouvelle période à l'ouverture s'applique tout de suite
+    if (saved.period !== data.settings.values.period) openingPeriod(saved.period);
+    closeSettings();
+    await load();
+  } catch (e) {
+    err.textContent = "Enregistrement impossible : " + e.message;
+    err.hidden = false;
+    buttons.forEach((b, i) => { b.disabled = disabled[i]; });
+  }
+}
+settingsForm.addEventListener("submit", e => {
+  e.preventDefault();
+  const checked = group => [...settingsForm.querySelectorAll(`input[name="${group}"]:checked`)].map(i => i.value);
+  saveSettings({ offers: checked("offers"), fuels: checked("fuels"), period: document.getElementById("setPeriod").value });
+});
+const closeSettings = setupDialog("settings", "openSettings", "closeSettings", renderSettings);
 
 // Connexion à la voiture en panne : les données affichées ne bougent plus, il faut le dire
 let connectionHtml = "";
@@ -393,7 +450,7 @@ function renderOffers() {
     return { name: x.name, sub: Offers.detail(x, ctx, priceDay, res) + tariff, cost: res.cost, per100: elec100(res.cost), color: x.color, group: "elec" };
   });
   const providers = [...new Set(offers.map(x => x.provider))];
-  (o.fuels?.length ? o.fuels : [{ key: "sp98", name: "SP98" }]).forEach(f => {
+  (o.fuels || []).forEach(f => {
     const cur = f.current, color = f.key === "gazole" ? "--diesel" : "--petrol";
     if (num(f.l100) && cur && !cur.error)
       list.push({ name: fuelLabel(f), sub: `${fr(f.l100, 1)} L/100 km × ${fr(cur.price, 3)} €/L (moyenne ${cur.zone}, ` +
@@ -428,10 +485,11 @@ function renderOffers() {
       <div class="cost">${eur(x.cost)}${isRef ? "" : delta(x.cost, ref)}</div>
       <div class="per100">${x.per100 == null ? "–" : eur(x.per100)}${isRef ? "" : delta(x.per100, ref100)}</div></div>`;
   };
+  document.getElementById("offersTitle").textContent = `Comparatif offres ⚡${fuelsSorted.length ? " et ⛽" : ""}`;
   const el = document.getElementById("offers");
   el.innerHTML =
     `<div class="offer sep first"><span>⚡ Abonnements ${providers.length === 1 ? esc(providers[0]) : "d'électricité"}</span><span class="h-bar"></span><span class="cost">Coût</span><span class="per100">€/100 km</span></div>` +
-    elecs.map(line).join("") + `<div class="offer sep"><span>⛽ Équivalents thermiques</span></div>` + fuelsSorted.map(line).join("") +
+    elecs.map(line).join("") + (fuelsSorted.length ? `<div class="offer sep"><span>⛽ Équivalents thermiques</span></div>` : "") + fuelsSorted.map(line).join("") +
     (o.alerts || []).map(t => `<p class="offer-alert">⚠️ ${esc(t)}</p>`).join("") +
     `<details class="cal notes-fold"${offerNotesOpen ? " open" : ""}><summary><span class="chev">▸</span> Méthode de calcul</summary><ul class="notes">
     <li>Coût de l'énergie seule (kWh facturés = kWh batterie × ${fr(coef, 2)}), abonnements non compris ; écarts calculés par rapport à Tempo.</li>
@@ -439,8 +497,8 @@ function renderOffers() {
     <li>Prix du kWh : tarifs réglementés publiés par la CRE (Base, Heures creuses) et grille d'EDF (offres Zen), pour ${o.kva} kVA${o.kva_default ? " (puissance par défaut : renseigner SUBSCRIBED_KVA dans .env)" : ""},
       en vigueur le jour de chaque recharge ; un prix renseigné dans .env les remplace.</li>
     <li>Les offres à plusieurs prix sont réparties au prorata du temps de charge.</li>
-    <li>€/100 km : Tempo selon l'indicateur du Sheet (km compteur entre recharges) ; les autres offres d'électricité au même kilométrage ; carburants = consommation × prix moyen.</li>
-    <li>Coût des carburants : ${fr(km, 0)} km parcourus sur la période (${kmSource}) ; prix moyen du carburant relu chaque jour.</li></ul></details>`;
+    <li>€/100 km : Tempo selon l'indicateur du Sheet (km compteur entre recharges) ; les autres offres d'électricité au même kilométrage${fuelsSorted.length ? " ; carburants = consommation × prix moyen" : ""}.</li>
+    ${fuelsSorted.length ? `<li>Coût des carburants : ${fr(km, 0)} km parcourus sur la période (${kmSource}) ; prix moyen du carburant relu chaque jour.</li>` : ""}</ul></details>`;
   el.querySelector("details").addEventListener("toggle", e => { offerNotesOpen = e.target.open; });
   el.onclick = e => { const row = e.target.closest(".offer[title]"); if (row) row.classList.toggle("show"); };
 }
@@ -824,6 +882,7 @@ async function load(force = false) {
     if (resp.status === 401) { location.href = "login"; return; }  // session expirée
     const body = await resp.json();
     if (!resp.ok) throw new Error(body.error || resp.status);
+    if (!data) openingPeriod(body.settings?.values.period);
     data = body;
     err.style.display = "none";
     document.getElementById("fetched").textContent = "Données du Sheet au " + new Date(data.fetched_at).toLocaleString("fr-FR");
@@ -840,6 +899,12 @@ preset.value = (store.get("ev.preset") ?? store.get("e208.preset")) || "month"; 
 document.getElementById("from").value = (store.get("ev.from") ?? store.get("e208.from")) || "";
 document.getElementById("to").value = (store.get("ev.to") ?? store.get("e208.to")) || "";
 document.getElementById("customDates").hidden = preset.value !== "custom";
+// Période fixée dans les Paramètres : appliquée à l'ouverture, sans effacer la dernière choisie sur l'appareil
+function openingPeriod(period) {
+  if (!period) return;
+  preset.value = period;
+  document.getElementById("customDates").hidden = true;
+}
 function onPeriod() {
   document.getElementById("customDates").hidden = preset.value !== "custom";
   store.set("ev.preset", preset.value);

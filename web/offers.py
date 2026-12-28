@@ -126,7 +126,7 @@ def price_offers(offers, tariffs, kva):
 
 
 def load_offers(tariffs_dir, env=os.environ):
-    """Offres à afficher, sans leurs prix (voir price_offers). OFFERS (identifiants séparés par des virgules) les limite ; vide = toutes.
+    """Toutes les offres décrites, sans leurs prix (voir price_offers).
 
     L'offre dont le coût vient du Sheet (Tempo) est la référence du comparatif : toujours affichée, en tête."""
     offers = []
@@ -145,9 +145,18 @@ def load_offers(tariffs_dir, env=os.environ):
             offers.append(offer)
     _check(sum(o.get("cost") == "sheet" for o in offers) == 1,
            f"{tariffs_dir} : une offre, et une seule, doit avoir « cost: sheet » (référence du comparatif)")
+    return sorted(offers, key=lambda o: o.get("cost") != "sheet")
+
+
+def optional_ids(offers):
+    """Identifiants des offres que l'on peut masquer (toutes sauf la référence)."""
+    return [o["id"] for o in offers if o.get("cost") != "sheet"]
+
+
+def default_ids(offers, env=os.environ):
+    """Offres affichées par défaut : OFFERS (identifiants séparés par des virgules) ; vide = toutes."""
     wanted = [w.strip() for w in env.get("OFFERS", "").split(",") if w.strip()]
     known = [o["id"] for o in offers]
     unknown = [w for w in wanted if w not in known]
     _check(not unknown, f"OFFERS : offre inconnue « {', '.join(unknown)} » (offres possibles : {', '.join(known)})")
-    offers = [o for o in offers if not wanted or o["id"] in wanted or o.get("cost") == "sheet"]
-    return sorted(offers, key=lambda o: o.get("cost") != "sheet")
+    return [i for i in optional_ids(offers) if not wanted or i in wanted]

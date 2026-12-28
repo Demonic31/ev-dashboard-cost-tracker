@@ -59,7 +59,7 @@
   button:hover, select:hover { border-color: var(--accent); }
   [hidden] { display: none !important; }
   .meta button { height: 2rem; display: inline-flex; align-items: center; justify-content: center; }
-  #refresh, #theme, #logout { padding: 0 9px; }
+  #refresh, #openSettings, #theme, #logout { padding: 0 9px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
           box-shadow: var(--shadow); min-width: 0; }
   .period { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px; padding: 10px 16px; }
@@ -126,7 +126,7 @@
     padding: 14px 18px; background: var(--card); border-bottom: 1px solid var(--border); }
   .sources-dlg h2 { margin: 0; font-size: 1.05rem; }
   .sources-dlg h3 { margin: 16px 0 6px; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .sources-dlg #sourcesBody, .sources-dlg #changelogBody { padding: 2px 18px 18px; }
+  .sources-dlg #sourcesBody, .sources-dlg #changelogBody, .sources-dlg #settingsForm { padding: 2px 18px 18px; }
   .sources-dlg ul { list-style: none; margin: 0; padding: 0; }
   .sources-dlg li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
   .sources-dlg li:last-child { border-bottom: 0; }
@@ -145,6 +145,18 @@
   .sources-dlg .release b { font-weight: 650; }
   .sources-dlg .release code { font-size: .8rem; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 15%, transparent); }
   .sources-dlg .all { margin: 12px 0 0; font-size: .86rem; }
+  /* Panneau « Paramètres » */
+  .sources-dlg .opt { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .sources-dlg .opt input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
+  .sources-dlg .opt.off { color: var(--muted); }
+  .sources-dlg .opt.fixed { cursor: default; }
+  .sources-dlg #setPeriod { width: 100%; padding: 8px 10px; }
+  .sources-dlg .hint { margin: 6px 0 0; color: var(--muted); font-size: .78rem; }
+  .sources-dlg .actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 18px; }
+  .sources-dlg .actions button { padding: 8px 14px; }
+  .sources-dlg .actions button:disabled { opacity: .5; cursor: default; }
+  .sources-dlg .actions .primary { background: var(--accent); color: var(--card); border-color: var(--accent); font-weight: 600; }
+  .sources-dlg #settingsError { margin: 12px 0 0; color: var(--bad); font-size: .86rem; }
   .dlg-close { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 8px;
     width: 32px; height: 32px; padding: 0; cursor: pointer; display: grid; place-items: center; }
   .dlg-close svg { display: block; }
@@ -275,7 +287,7 @@
 <main>
   <header>
     <h1><img class="logo" src="static/favicon.svg" alt=""><span id="title">Dashboard VE</span></h1>
-    <div class="meta"><span id="fetched">Chargement…</span><button id="refresh" type="button" title="Actualiser" aria-label="Actualiser">🔄</button><button id="theme" type="button"></button><button id="logout" type="button" hidden title="Se déconnecter">Déconnexion</button></div>
+    <div class="meta"><span id="fetched">Chargement…</span><button id="refresh" type="button" title="Actualiser" aria-label="Actualiser">🔄</button><button id="openSettings" type="button" title="Paramètres" aria-label="Paramètres">⚙️</button><button id="theme" type="button"></button><button id="logout" type="button" hidden title="Se déconnecter">Déconnexion</button></div>
   </header>
   <div class="error" id="error"></div>
   <div class="alert" id="connection" role="alert" hidden></div>
@@ -338,7 +350,7 @@
   </section>
 
   <section class="card offers last">
-    <h2>Comparatif offres ⚡ et ⛽</h2>
+    <h2 id="offersTitle">Comparatif offres ⚡ et ⛽</h2>
     <div id="offers"></div>
   </section>
 
@@ -364,6 +376,13 @@
   <div class="dlg-head"><h2 id="changelogTitle">Nouveautés</h2>
     <button type="button" class="dlg-close" id="closeChangelog" aria-label="Fermer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
   <div id="changelogBody"></div>
+</dialog>
+
+<!-- Paramètres : préférences d'affichage enregistrées sur le serveur (web/settings.py), rempli par app.js -->
+<dialog class="sources-dlg" id="settings" aria-labelledby="settingsTitle">
+  <div class="dlg-head"><h2 id="settingsTitle">Paramètres</h2>
+    <button type="button" class="dlg-close" id="closeSettings" aria-label="Fermer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
+  <form id="settingsForm"></form>
 </dialog>
 
 <script src="static/offers.js"></script>

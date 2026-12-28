@@ -3,7 +3,8 @@
 
 Sert une page HTML et un endpoint /api/data qui renvoie, en JSON, les valeurs calculées par le Sheet
 (onglets Dashboard, Recharges, Trajets, Couleurs Tempo). Aucune donnée n'est recalculée ici : la page est un
-miroir du Sheet, rafraîchi au plus toutes les CACHE_SECONDS.
+miroir du Sheet, rafraîchi au plus toutes les CACHE_SECONDS. Seule écriture possible : les préférences d'affichage
+(POST /api/settings, voir settings.py).
 
 En complément : la saison Tempo en cours (api-couleur-tempo.fr, comme la synchro) et les paramètres du comparatif
 des offres (prix des autres options EDF, prix moyen du carburant sur data.economie.gouv.fr) et, pour l'équivalent
@@ -32,7 +33,7 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import requests
 from google.auth.transport.requests import AuthorizedSession
@@ -41,7 +42,8 @@ from google.oauth2 import service_account
 # -I (isolé) retire le dossier du script de sys.path : modules du dashboard et sources de marque (brands/)
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP_DIR)
-from offers import env_price, load_offers, price_offers  # noqa: E402  pylint: disable=wrong-import-position
+from offers import default_ids, env_price, load_offers, optional_ids, price_offers  # noqa: E402  pylint: disable=wrong-import-position
+from settings import Settings  # noqa: E402  pylint: disable=wrong-import-position
 from tariffs import Tariffs, subscribed_kva  # noqa: E402  pylint: disable=wrong-import-position
 from vehicle_source import cached, load_source  # noqa: E402  pylint: disable=wrong-import-position
 
@@ -769,7 +771,11 @@ def index_page(logo):
     return html.encode()
 
 
-def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kwh, source, vehicle_name, gate, logo, flex_days, tariffs, kva):
+def uses_flex(offer):
+    return offer.get("calendar", {}).get("source") == "zen_flex"
+
+
+def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kwh, source, vehicle_name, gate, logo, flex_days, tariffs, kva, settings):
     class Handler(BaseHTTPRequestHandler):
         server_version = "ev-dashboard"
 
@@ -812,9 +818,50 @@ def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kw
             self.send(301, b"", "text/plain", {"Location": f"https://{host}{self.path}"})
             return True
 
+        def send_json(self, code, content, headers=None):
+            self.send(code, json.dumps(content, ensure_ascii=False).encode(), "application/json; charset=utf-8", headers)
+
+        def cross_site(self):
+            """Requête d'écriture envoyée par la page d'un autre site (le navigateur l'indique)."""
+            site, origin = self.headers.get("Sec-Fetch-Site"), self.headers.get("Origin")
+            if site:
+                return site != "same-origin"
+            return bool(origin) and urlsplit(origin).netloc != self.headers.get("Host")
+
+        def post_settings(self):
+            """Préférences d'affichage : {"offers", "fuels", "period"}, ou {"reset": true} pour revenir à .env."""
+            if gate.required(self.client_address[0], self.headers) and not gate.valid(self.headers.get("Cookie")):
+                self.send_json(401, {"error": "connexion requise"})
+                return
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if self.cross_site() or ctype != "application/json":
+                self.send_json(403, {"error": "requête refusée"})
+                return
+            length = self.headers.get("Content-Length") or ""
+            if not length.isdecimal() or int(length) > 4096:
+                self.send_json(413, {"error": "requête trop longue"})
+                return
+            try:
+                values = json.loads(self.rfile.read(int(length)))
+                if values == {"reset": True}:
+                    settings.reset()
+                else:
+                    settings.save(values)
+            except (ValueError, RecursionError) as exc:
+                self.send_json(400, {"error": f"réglages refusés : {exc}"})
+            except OSError as exc:
+                log.warning("paramètres : écriture impossible (%s)", exc)
+                self.send_json(500, {"error": "écriture impossible sur le serveur"})
+            else:
+                log.info("paramètres d'affichage : %s", settings.get())
+                self.send_json(200, settings.get(), self.renewed())
+
         def do_POST(self):  # noqa: N802
             addr = self.client_address[0]
             if self.to_https():
+                return
+            if self.path.split("?")[0] == "/api/settings":
+                self.post_settings()
                 return
             if self.path.split("?")[0] != "/login" or not gate.required(addr, self.headers):
                 self.send(404, b"not found", "text/plain")
@@ -889,18 +936,24 @@ def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kw
                     force = "refresh=1" in self.path
                     sheet = mirror.get(force=force)
                     car_state, charge_curves = source.car(force=force), source.curves(force=force)
-                    priced = price_offers(offers, tariffs, kva)
+                    # tout est proposé dans le menu Paramètres ; seule la sélection alimente la page
+                    prefs, priced = settings.get(), price_offers(offers, tariffs, kva)
+                    shown = [o for o in priced if o.get("cost") == "sheet" or o["id"] in prefs["offers"]]
                     data = dict(sheet, season=season.get(force=force), battery_kwh=battery_kwh,
                                 vehicle={"name": vehicle_name} if vehicle_name else source.name(force=force),
                                 health=source.health(force=force), car=car_state, charge_curves=charge_curves,
                                 connection=source.connection(force=force),
                                 charge_estimate=charge_estimate(car_state, charge_curves),
                                 # carburants de référence avec leur prix du jour (si la consommation est connue)
-                                offers=dict(elec=[{k: v for k, v in o.items() if k != "price_specs"} for o in priced],
+                                offers=dict(elec=[{k: v for k, v in o.items() if k != "price_specs"} for o in shown],
                                             kva=kva, kva_default=not os.environ.get("SUBSCRIBED_KVA", "").strip(),
-                                            sources=tariffs.sources(), alerts=tariffs.alerts(sheet["tempo_prices"], priced, kva),
-                                            flex_days=flex_days.get() if flex_days else None, fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
-                                                                else None) for f in fuels]),
+                                            sources=tariffs.sources(), alerts=tariffs.alerts(sheet["tempo_prices"], shown, kva),
+                                            flex_days=flex_days.get() if any(map(uses_flex, shown)) else None,
+                                            fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
+                                                                else None) for f in fuels if f["key"] in prefs["fuels"]]),
+                                settings=dict(values=prefs, defaults=settings.defaults, offers=[
+                                    {k: o.get(k, "") for k in ("id", "name", "provider", "missing")} | {"fixed": o.get("cost") == "sheet"}
+                                    for o in priced], fuels=fuels),
                                 # prix de chaque carburant le jour de chaque recharge (équivalent carburant)
                                 fuel_history=history.get({str(r[1])[:10] for r in sheet["charges"]["rows"]})
                                 if any(f["l100"] for f in fuels) else {},
@@ -983,12 +1036,16 @@ def main():
     history = FuelHistory([f["key"] for f in fuels if f["l100"]], departement, os.environ.get("DATA_DIR", "").strip())
     try:
         offers, kva = load_offers(tariffs_dir()), subscribed_kva()
+        offer_defaults = default_ids(offers)
     except (OSError, ValueError) as exc:
         sys.exit(f"offres d'électricité : {exc}")
-    # tarifs officiels et calendrier Zen Flex (seulement si une offre affichée s'en sert), relus en tâche de fond
+    # tarifs officiels et calendrier Zen Flex (si une offre s'en sert), relus en tâche de fond
     data_dir = os.environ.get("DATA_DIR", "").strip()
     tariffs = Tariffs(data_dir)
-    flex_days = FlexDays(data_dir) if any(o.get("calendar", {}).get("source") == "zen_flex" for o in offers) else None
+    flex_days = FlexDays(data_dir) if any(map(uses_flex, offers)) else None
+    fuel_keys = [f["key"] for f in fuels]
+    settings = Settings(data_dir, {"offers": optional_ids(offers), "fuels": fuel_keys},
+                        {"offers": offer_defaults, "fuels": fuel_keys})
     # Source de données de la marque (brands/<BRAND>/source.py)
     source = load_source(os.environ.get("BRAND") or "stellantis", os.path.join(APP_DIR, "brands"), os.environ)
     logo = CustomLogo(os.environ.get("DASHBOARD_LOGO"), os.environ.get("DASHBOARD_LOGO_INVERT", "") in ("1", "true", "oui"))
@@ -1005,7 +1062,7 @@ def main():
              ", ".join(f"{f['name']} {f['l100']} L/100 km" for f in fuels))
     ThreadingHTTPServer(("0.0.0.0", port), make_handler(mirror, season, fuel_prices, fuels, history, offers, env_price("BATTERY_KWH"), source,
                                                          os.environ.get("VEHICLE_NAME", "").strip(), gate,
-                                                         logo, flex_days, tariffs, kva)).serve_forever()
+                                                         logo, flex_days, tariffs, kva, settings)).serve_forever()
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "web"))
-from offers import load_offers, price_offers  # noqa: E402  pylint: disable=wrong-import-position
+from offers import default_ids, load_offers, price_offers  # noqa: E402  pylint: disable=wrong-import-position
 from tariffs import Tariffs  # noqa: E402  pylint: disable=wrong-import-position
 
 TARIFFS = os.path.join(ROOT, "tariffs")
@@ -65,10 +65,11 @@ class Offers(unittest.TestCase):
         self.assertEqual(test["missing"], "Renseigner T_HC / T_HP dans .env")
 
     def test_selection(self):
-        ids = [o["id"] for o in load_offers(TARIFFS, {"OFFERS": "zen-flex, base"})]
-        self.assertEqual(ids, ["tempo", "base", "zen-flex"])
+        offers = load_offers(TARIFFS, {})
+        self.assertEqual(default_ids(offers, {"OFFERS": "zen-flex, base"}), ["base", "zen-flex"])
+        self.assertEqual(default_ids(offers, {}), ["base", "heures-creuses", "zen-week-end", "zen-flex"])
         with self.assertRaisesRegex(ValueError, "inconnue « zen »"):
-            load_offers(TARIFFS, {"OFFERS": "zen"})
+            default_ids(offers, {"OFFERS": "zen"})
 
     def test_reference_first(self):
         self.assertEqual([o["id"] for o in self.load(OFFER)], ["ref", "test"])
