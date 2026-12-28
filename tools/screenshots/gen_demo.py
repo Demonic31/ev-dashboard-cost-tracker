@@ -8,10 +8,12 @@ from datetime import datetime, timedelta, date
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "web"))
-from offers import load_offers, price_offers  # noqa: E402
+from offers import default_ids, load_offers, price_offers  # noqa: E402
 from tariffs import CRE_PAGE, EDF_GRID, Tariffs  # noqa: E402
 
 # Tarifs en vigueur à la date des captures (9 kVA)
+OFFERS = load_offers(os.path.join(ROOT, "tariffs"), {})
+PREFS = {"offers": default_ids(OFFERS, {}), "fuels": ["sp98", "gazole"], "period": ""}
 KVA, TARIFFS = 9, Tariffs("", start=False)
 for source, since, prices in (("cre_base", "2026-08-01", {"all": 0.1985}), ("cre_hphc", "2026-08-01", {"hc": 0.1589, "hp": 0.2142}),
                               ("edf_zen_hc", "2026-09-15", {"low": 0.1762, "high": 0.2359}),
@@ -148,7 +150,7 @@ data = {
     "charge_estimate": {"from_at": start_now, "from_level": round(level), "from_autonomy": round(2.9 * level), "rate": round(med, 3),
                         "source": "médiane des 4 dernières recharges", "target": 100, "car_end_at": "2026-11-06T01:30:40+00:00"},
     "offers": {"elec": [{k: v for k, v in o.items() if k != "price_specs"}
-                        for o in price_offers(load_offers(os.path.join(ROOT, "tariffs"), {}), TARIFFS, KVA)],
+                        for o in price_offers(OFFERS, TARIFFS, KVA)],
                "kva": KVA, "kva_default": False, "alerts": [],
                "sources": [{"name": n, "url": u, "since": d, "fetched_at": now} for n, u, d in (
                    ("CRE, option Base", CRE_PAGE, "2026-08-01"), ("CRE, option Heures creuses", CRE_PAGE, "2026-08-01"),
@@ -158,6 +160,10 @@ data = {
                "fuels": [{"key": "sp98", "name": "SP98", "l100": 7.0, "current": cur("sp98", "SP98")},
                          {"key": "gazole", "name": "Gazole", "l100": 6, "current": cur("gazole", "GAZOLE")}]},
     "fuel_history": fuel_hist,
+    "settings": {"values": PREFS, "defaults": PREFS,
+                 "offers": [{"id": o["id"], "name": o["name"], "provider": o["provider"], "missing": "", "fixed": o.get("cost") == "sheet"}
+                            for o in OFFERS],
+                 "fuels": [{"key": "sp98", "name": "SP98", "l100": 7.0}, {"key": "gazole", "name": "Gazole", "l100": 6}]},
     "app": {"version": open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "web", "VERSION")).read().strip(), "label": ""},
     "credit": {"group": "Stellantis", "name": "psa_car_controller", "url": "https://github.com/flobz/psa_car_controller",
                "provides": "état de la voiture, santé de la batterie (SOH), courbes de charge, recharges et trajets"},
