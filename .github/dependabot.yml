@@ -1,0 +1,36 @@
+# Mises à jour des dépendances, regroupées une fois par mois.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories: [/web, /brands/stellantis/sync]
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/web, /brands/stellantis/sync]
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build(docker)"
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      # Changer de version de Python se décide à la main (3.11 aussi dans ci.yml et ruff.toml)
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      actions:
+        patterns: ["*"]

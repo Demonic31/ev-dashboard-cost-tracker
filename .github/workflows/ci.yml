@@ -1,0 +1,153 @@
+# Vérifications automatiques : un job par famille de fichiers, pour voir tout de suite ce qui casse.
+# Actions figées par SHA et outils par empreinte d'image : une version publiée ne peut pas changer sous nos pieds.
+# Dependabot met à jour les actions ; les images des outils ci-dessous se mettent à jour à la main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUFF: ghcr.io/astral-sh/ruff:0.17.8@sha256:49a800f3cfca89f992186078528dc5b8d331c25256b215b598dabcaa982f98fb
+  SHELLCHECK: koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+  HADOLINT: hadolint/hadolint:v2.18.0@sha256:e4093683fae651e75680fc691340cc9c1b800f207c9f7a87e60d25658bd8ae57
+  ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  CADDY: caddy:2.8.4-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+
+jobs:
+  python:
+    name: Python (ruff, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ruff
+        run: docker run --rm -v "$PWD:/src:ro" -w /src "$RUFF" check --no-cache --output-format github .
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Dépendances
+        run: pip install --quiet -r web/requirements.txt -r brands/stellantis/sync/requirements.txt
+      - name: Tests unitaires
+        run: python -m unittest discover -s tests
+
+  javascript:
+    name: JavaScript (syntaxe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: node --check
+        run: git ls-files -z '*.js' ':!web/static/vendor/' | xargs -0 -n1 node --check
+
+  shell:
+    name: Shell et workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 docker run --rm -v "$PWD:/src:ro" -w /src "$SHELLCHECK"
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/src:ro" -w /src "$ACTIONLINT" -color
+
+  config:
+    name: Docker, Compose, Caddy, manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: hadolint
+        run: git ls-files -z '*Dockerfile' | xargs -0 docker run --rm -v "$PWD:/src:ro" -w /src "$HADOLINT" hadolint
+      - name: Compose (pile principale et marque)
+        run: docker compose --env-file .env.example --profile '*' config -q
+      - name: Compose (PREPROD)
+        env:
+          # L'exemple donne un chemin de la machine de production
+          MAIN_ENV_FILE: ${{ github.workspace }}/.env.example
+        run: docker compose --env-file preprod/.env.example -f preprod/docker-compose.yml --profile '*' config -q
+      - name: Caddyfile
+        run: >-
+          docker run --rm -e DASHBOARD_DOMAIN=ve.example.fr -v "$PWD/proxy/Caddyfile:/etc/caddy/Caddyfile:ro"
+          "$CADDY" caddy validate --config /etc/caddy/Caddyfile
+      - name: Manifest PWA
+        run: jq empty web/static/manifest.webmanifest
+
+  version:
+    name: Version et CHANGELOG
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/ci/check_version.sh
+
+  secrets:
+    name: Secrets et données personnelles
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks relit tout l'historique
+      - name: gitleaks
+        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src:ro" "$GITLEAKS" git --redact --no-banner /src
+      - name: Données personnelles
+        env:
+          PERSONAL_PATTERNS: ${{ secrets.PERSONAL_PATTERNS }}
+        run: tools/ci/check_personal_data.sh
+
+  build:
+    name: Image ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: dashboard
+            dockerfile: web/Dockerfile
+            script: /app/dashboard_server.py
+          - name: sync-stellantis
+            dockerfile: brands/stellantis/sync/Dockerfile
+            script: /app/psacc_sheets_sync.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          load: true
+          tags: ci-${{ matrix.name }}:test
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Chargement du programme dans l'image
+        # Charge le script sans le lancer : repère un fichier ou un module oublié dans l'image
+        env:
+          SCRIPT: ${{ matrix.script }}
+        run: >-
+          docker run --rm --network none --entrypoint python "ci-${{ matrix.name }}:test"
+          -I -c 'import runpy, sys; runpy.run_path(sys.argv[1])' "$SCRIPT"
