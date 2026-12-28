@@ -1,5 +1,13 @@
 # ev-dashboard-cost-tracker : suivi des recharges d'un véhicule électrique et coût EDF Tempo
 
+<p align="center">
+  <a href="https://github.com/Demonic31/ev-dashboard-cost-tracker/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Demonic31/ev-dashboard-cost-tracker/ci.yml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/Demonic31/ev-dashboard-cost-tracker/releases/latest"><img src="https://img.shields.io/github/v/release/Demonic31/ev-dashboard-cost-tracker?style=for-the-badge&amp;color=brightgreen&amp;label=version" alt="Dernière version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Demonic31/ev-dashboard-cost-tracker?style=for-the-badge&amp;color=blue&amp;label=licence" alt="Licence MIT"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.11"></a>
+  <a href="#-installation"><img src="https://img.shields.io/badge/docker-compose-2496ED?style=for-the-badge&amp;logo=docker&amp;logoColor=white" alt="Docker Compose"></a>
+</p>
+
 Enregistre automatiquement chaque recharge et chaque trajet d'un **véhicule électrique**, puis les pousse toutes les heures dans un **Google Sheet** qui calcule le coût réel en **EDF Tempo** et le coût aux 100 km. Un **dashboard web** en affiche le détail.
 
 | Service | Rôle |
