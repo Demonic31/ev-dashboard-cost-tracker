@@ -16,9 +16,6 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 // Colonnes (0-based) de l'onglet Recharges A:W et Trajets A:H
 const C = { start: 1, kwhBat: 5, slots: 7, note: 14, duration: 15, color: 16, kwh: 17, cost: 18, eurKwh: 19, km: 20, eur100: 21 };
 const T = { id: 0, start: 1, end: 2, km: 3, kwh: 4, kwh100: 5, odo: 6 };
-// Format des KPI du Dashboard, dans l'ordre des colonnes A:I du Sheet
-const KPI_FMT = [v => eur(v), v => fr(v, 1), v => fr(v, 0), v => eur(v), v => fr(v, 1), v => eur(v, 4),
-                 v => fr(v, 0), v => fr(v, 0), v => fr(v, 1)];
 const TRANCHES = ["Bleu HC", "Bleu HP", "Blanc HC", "Blanc HP", "Rouge HC", "Rouge HP"];
 // Une teinte par couleur de jour ; HC en aplat, HP en hachures (tranches d'indice impair)
 const TRANCHE_COLORS = ["--bleu", "--bleu", "--blanc", "--blanc", "--rouge", "--rouge"];
@@ -97,17 +94,7 @@ function renderPeriod() {
       `${view.charges.length} recharge(s), ${view.trips.length} trajet(s)`;
 }
 
-// ------------------------------------------------------------------ KPI + comparaison Base
-function renderHealth() {
-  const el = document.getElementById("soh"), h = data.health || {};
-  el.hidden = data.health === null;  // donnée que la source de la marque ne fournit pas
-  if (el.hidden) return;
-  if (h.soh == null) { el.innerHTML = `<span class="label">🔋 Santé batterie (SOH)</span><small>indisponible : ${esc(h.error || "pas de relevé")}</small>`; return; }
-  el.innerHTML = `<span class="label">🔋 Santé batterie (SOH)</span><span class="n">${fr(h.soh, 0)} %</span>
-    <div class="gauge"><span style="width:${Math.min(100, h.soh)}%;background:var(--accent)"></span></div>
-    <small>${[h.note && esc(h.note), data.battery_kwh && `batterie ${fr(data.battery_kwh, 0)} kWh neuve`].filter(Boolean).join(" · ")}</small>`;
-}
-
+// ------------------------------------------------------------------ voiture
 // États de charge (vocabulaire commun à toutes les marques, voir web/vehicle_source.py) -> libellé et couleur
 const CHARGE_STATES = { charging: ["En charge", "--good"], finished: ["Terminée", "--bleu"], stopped: ["Arrêtée", "--petrol"],
                         failure: ["Échec", "--bad"], disconnected: ["Débranchée", "--muted"] };
@@ -313,14 +300,39 @@ function renderLastCharge() {
   el.querySelector(".lc-bar")?.addEventListener("click", toggle);
 }
 
-// Ordre d'affichage des tuiles (indices des colonnes du Dashboard) : coût, énergie, consommation, distance
-const KPI_ORDER = [0, 3, 1, 5, 4, 8, 2, 7, 6];
+// ------------------------------------------------------------------ tuiles
+// Indicateur du Dashboard (i = colonne A:I du Sheet), sur la période choisie. Fourni mais sans valeur calculable sur la
+// période (aucune recharge…) : « – », pour que la grille ne change pas de forme d'une période à l'autre.
+const kpiTile = (i, format, main = false) => ({ main, format, visible: () => i < data.kpi.length,
+                                               label: () => esc(data.kpi[i].label), value: () => view.kpi[i] });
+// Tuiles dans l'ordre d'affichage : coût, énergie, consommation, distance, puis batterie. Une donnée que la source ne
+// fournit pas masque la tuile (visible) ; une valeur nulle (0 €) reste affichée.
+const TILES = [
+  kpiTile(0, v => eur(v), true),
+  kpiTile(3, v => eur(v), true),
+  kpiTile(1, v => fr(v, 1)),
+  kpiTile(5, v => eur(v, 4)),
+  kpiTile(4, v => fr(v, 1)),
+  kpiTile(8, v => fr(v, 1)),
+  kpiTile(2, v => fr(v, 0)),
+  kpiTile(7, v => fr(v, 0)),
+  kpiTile(6, v => fr(v, 0)),
+  // Dernier relevé de la marque, quelle que soit la période
+  { label: () => "Batterie (SOH) <em>actuel</em>", visible: () => typeof data.health?.soh === "number",
+    value: () => data.health.soh, format: v => fr(v, 0) + " %", title: () => data.health.note,
+    gauge: v => v, sub: () => data.battery_kwh ? `${fr(data.battery_kwh, 0)} kWh neuve` : "" },
+];
+const tileColumns = n => ({ 9: 3, 10: 5 }[n] || 4);  // grand écran ; tablette et mobile : voir .kpis dans index.html
 
 function renderKpis() {
-  const cards = KPI_ORDER.filter(i => i < data.kpi.length).map(i =>
-    `<div class="card kpi${i === 0 || i === 3 ? " main" : ""}"><div class="label">${esc(data.kpi[i].label)}</div>
-     <div class="value">${(KPI_FMT[i] || (v => esc(v)))(view.kpi[i])}</div></div>`);
-  document.getElementById("kpis").innerHTML = cards.join("");
+  const el = document.getElementById("kpis"), tiles = TILES.filter(t => t.visible());
+  el.style.setProperty("--cols", tileColumns(tiles.length));
+  el.innerHTML = tiles.map(t => {
+    const v = t.value(), title = t.title?.(), sub = t.sub?.();
+    return `<div class="card kpi${t.main ? " main" : ""}"${title ? ` title="${esc(title)}"` : ""}><div class="label">${t.label()}</div>
+      <div class="value">${t.format(v)}${sub ? ` <small>${esc(sub)}</small>` : ""}</div>${
+      t.gauge ? `<div class="gauge"><span style="width:${Math.max(0, Math.min(100, t.gauge(v)))}%;background:var(--accent)"></span></div>` : ""}</div>`;
+  }).join("");
 }
 
 // ------------------------------------------------------------------ comparatif des offres
@@ -927,7 +939,7 @@ async function load(force = false) {
     err.style.display = "none";
     document.getElementById("fetched").textContent = "Données du Sheet au " + new Date(data.fetched_at).toLocaleString("fr-FR");
     document.getElementById("logout").hidden = !data.auth;
-    renderTitle(); renderConnection(); renderHealth(); renderCar(); renderLastCharge(); renderSeason(); renderFooter(); render();
+    renderTitle(); renderConnection(); renderCar(); renderLastCharge(); renderSeason(); renderFooter(); render();
   } catch (e) {
     err.textContent = "Impossible de lire le Google Sheet : " + e.message;
     err.style.display = "block";

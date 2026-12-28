@@ -53,7 +53,7 @@ class VehicleSource:
         return None
 
     def health(self, force=False):
-        """Santé de la batterie : {"soh" (%), "fetched_at", "note" (origine de l'indicateur, affichée)}."""
+        """Santé de la batterie : {"soh" (%), "fetched_at", "note" (origine de l'indicateur, en info-bulle)}."""
         return None
 
     def credit(self):

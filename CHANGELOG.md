@@ -4,6 +4,10 @@ Résumé de chaque version, affiché dans le dashboard (clic sur le numéro de v
 
 Format : un titre `## <version> — <AAAA-MM-JJ>` par version, puis des puces `- ` d'une ligne (`**gras**` et `` `code` `` acceptés).
 
+## 0.21.0 — 2026-12-28
+- **Santé batterie (SOH) dans une tuile**, avec les autres indicateurs : elle remplace le bandeau du haut et disparaît si la voiture ne fournit pas la valeur.
+- **Grille de tuiles dynamique** : le nombre de colonnes s'adapte au nombre de tuiles et à la largeur de l'écran.
+
 ## 0.20.0 — 2026-12-28
 - **Base SQLite en parallèle du Sheet** : la synchro y enregistre recharges, trajets et couleurs Tempo, historique et saisies manuelles compris.
 - **Calculs vérifiés à chaque synchro** : coûts, kilomètres et totaux recalculés en Python et comparés à ceux du Sheet, tout écart est signalé dans les journaux.
