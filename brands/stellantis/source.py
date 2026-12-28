@@ -9,7 +9,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -20,6 +20,11 @@ log = logging.getLogger("ev-dashboard")
 # États de charge de l'API Stellantis -> vocabulaire commun (vehicle_source.CHARGE_STATUSES)
 STATUSES = {"InProgress": "charging", "Finished": "finished", "Stopped": "stopped", "Failure": "failure",
             "Disconnected": "disconnected"}
+# psacc renouvelle son jeton au moins toutes les 8 h et réécrit alors config.json ; au-delà de ce délai, Stellantis
+# le refuse ou est injoignable
+TOKEN_MAX_AGE_H = 9
+RECONNECT_HELP = ("Sur le réseau local, ouvrir la page /config_login de psacc (port 5000) et refaire la connexion au "
+                  "compte du constructeur, puis redémarrer psacc (docker compose restart psacc).")
 
 
 def iso_hours(duration):
@@ -86,6 +91,19 @@ class StellantisSource(VehicleSource):
                     "note": "indicateur Stellantis (résistance interne) relevé par psacc"}
         except self.ERRORS as exc:
             return failure("SOH", exc)
+
+    @cached(300)
+    def connection(self):
+        """Dernier contact réussi = date de modification de config.json : seule cette date est lue, jamais le
+        contenu du fichier (jetons)."""
+        try:
+            mtime = os.path.getmtime(os.path.join(self.config_dir, "config.json"))
+        except OSError as exc:
+            return failure("connexion à la voiture", exc)
+        last_ok = datetime.fromtimestamp(mtime, timezone.utc)
+        age = datetime.now(timezone.utc) - last_ok
+        return {"ok": age <= timedelta(hours=TOKEN_MAX_AGE_H), "last_ok": last_ok.isoformat(timespec="seconds"),
+                "help": RECONNECT_HELP}
 
     @cached(300)
     def car(self):

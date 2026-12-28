@@ -4,6 +4,10 @@ Résumé de chaque version, affiché dans le dashboard (clic sur le numéro de v
 
 Format : un titre `## <version> — <AAAA-MM-JJ>` par version, puis des puces `- ` d'une ligne (`**gras**` et `` `code` `` acceptés).
 
+## 0.19.0 — 2026-12-28
+- **Alerte « Connexion à la voiture perdue »** : bandeau en haut de page avec la date du dernier contact et la marche à suivre pour se reconnecter.
+- **Journaux de la synchro** : un avertissement à chaque passage tant que la connexion à la voiture est perdue.
+
 ## 0.18.1 — 2026-11-09
 - **Dernière recharge dépliée** : « dont X % en HP » s'affiche aussi à droite de la barre heures creuses / pleines du détail.
 

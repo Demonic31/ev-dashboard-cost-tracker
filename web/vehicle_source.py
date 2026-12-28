@@ -61,6 +61,11 @@ class VehicleSource:
         "name", "url", "provides" (ce qu'elle fournit)}."""
         return None
 
+    def connection(self, force=False):
+        """Connexion à la voiture (compte du constructeur) : {"ok" (bool), "last_ok" (dernier contact réussi, ISO 8601),
+        "help" (marche à suivre pour la rétablir, affichée telle quelle)}."""
+        return None
+
     def curves(self, force=False):
         """Courbes de charge : {"curves": {ID de recharge du Sheet: [[ISO, niveau, autonomie], ...]},
         "ongoing": {"start_at", "points": [[ISO, niveau], ...]} ou None, "median_rate" (%/h des dernières recharges)

@@ -263,6 +263,9 @@
   .curve .hint { color: var(--muted); font-size: .78rem; margin-top: 6px; }
   .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--border); min-width: 90px; }
   .error { background: #fee2e2; color: #991b1b; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; display: none; }
+  .alert { background: color-mix(in srgb, var(--bad) 12%, var(--card)); border: 1px solid var(--bad); color: var(--text);
+    border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
+  .alert small { display: block; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -272,6 +275,7 @@
     <div class="meta"><span id="fetched">Chargement…</span><button id="refresh" type="button" title="Actualiser" aria-label="Actualiser">🔄</button><button id="theme" type="button"></button><button id="logout" type="button" hidden title="Se déconnecter">Déconnexion</button></div>
   </header>
   <div class="error" id="error"></div>
+  <div class="alert" id="connection" role="alert" hidden></div>
 
   <section class="card soh" id="soh" hidden></section>
 

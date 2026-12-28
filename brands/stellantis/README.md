@@ -60,6 +60,7 @@ docker compose logs -f psacc-sheets-sync
 
 ## 🖥️ Données fournies au dashboard
 
+* **Connexion** : date de modification de `psacc/config/config.json`, que psacc réécrit à chaque renouvellement de jeton (au moins toutes les 8 h) ; au-delà de 9 h, la connexion est signalée perdue. Le contenu du fichier (jetons) n'est jamais lu. Limite : redémarrer psacc pendant une panne peut réécrire le fichier et masquer l'alerte jusqu'à 9 h.
 * **Titre** : `brand` et `label` de `/get_vehicles` (p. ex. « Peugeot e-208 »), relus toutes les heures.
 * **Santé batterie (SOH)** : champ « resistance » de l'API Stellantis (qui ne mesure pas forcément la capacité restante), via `/battery/soh/<VIN>`, relu toutes les heures.
 * **Voiture** : dernier envoi de la voiture, lu dans le cache de psacc (`/get_vehicleinfo/<VIN>?from_cache=1` : la voiture n'est jamais réveillée), relu toutes les 5 min. Les états de charge de l'API (`InProgress`, `Finished`…) et le temps restant (`PT2H25M`) sont traduits dans le format commun du dashboard.
@@ -86,10 +87,10 @@ Les fichiers `mypeugeot.apk*` (~120 Mo) sont retéléchargés automatiquement et
 
 ## 🔐 Relancer la connexion si la session expire
 
-Symptômes : `Please reconnect by going to config web page` dans `docker compose logs psacc`, plus de nouvelles positions, la synchro ne voit plus de nouvelles charges.
+Symptômes : bandeau « Connexion à la voiture perdue » sur le dashboard ; `Please reconnect by going to config web page`, `invalid_grant` ou `Disconnected with result code 5` dans `docker compose logs psacc` ; plus de nouvelles positions, la synchro ne voit plus de nouvelles charges.
 
-1. Ouvrir `http://<LAN_IP>:5000/config` et refaire la connexion (marque, identifiants MyPeugeot, OTP par SMS + PIN).
-2. `docker compose restart psacc`, puis vérifier les logs (`access token refreshed`, `new position recorded`).
+1. Ouvrir `http://<LAN_IP>:5000/config_login` et refaire la connexion (marque, identifiants MyPeugeot, OTP par SMS + PIN).
+2. `docker compose restart psacc` (**indispensable**, sinon le canal temps réel (MQTT) garde l'ancien jeton), puis vérifier les logs (`access token refreshed`, `new position recorded`).
 
 Les données déjà enregistrées sont conservées ; rien à faire côté synchro.
 
