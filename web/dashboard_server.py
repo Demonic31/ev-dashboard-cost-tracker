@@ -41,6 +41,7 @@ from google.oauth2 import service_account
 # -I (isolé) retire le dossier du script de sys.path : modules du dashboard et sources de marque (brands/)
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP_DIR)
+from offers import env_price, load_offers  # noqa: E402  pylint: disable=wrong-import-position
 from vehicle_source import cached, load_source  # noqa: E402  pylint: disable=wrong-import-position
 
 SHEET_EPOCH = datetime(1899, 12, 30)
@@ -537,18 +538,10 @@ class FuelHistory:
                 log.warning("historique %s non enregistré : %s", FUEL_NAMES[fuel], exc)
 
 
-def env_price(name):
-    value = os.environ.get(name, "").strip().replace(",", ".")
-    return float(value) if value else None
-
-
-def offers_config():
-    """Prix des options EDF à comparer avec Tempo et consommation de la voiture thermique de référence."""
-    return {"base": env_price("BASE_PRICE_KWH"),
-            "hchp": {"hc": env_price("HCHP_HC_PRICE_KWH"), "hp": env_price("HCHP_HP_PRICE_KWH")},
-            "zen": {"low": env_price("ZEN_LOW_PRICE_KWH"), "high": env_price("ZEN_HIGH_PRICE_KWH")},
-            "zen_flex": {"eco": [env_price("ZEN_FLEX_ECO_HC_PRICE_KWH"), env_price("ZEN_FLEX_ECO_HP_PRICE_KWH")],
-                         "sob": [env_price("ZEN_FLEX_SOB_HC_PRICE_KWH"), env_price("ZEN_FLEX_SOB_HP_PRICE_KWH")]}}
+def tariffs_dir():
+    """Offres d'électricité : à côté du programme dans l'image, à la racine du dépôt sinon."""
+    path = os.path.join(APP_DIR, "tariffs")
+    return path if os.path.isdir(path) else os.path.join(APP_DIR, "..", "tariffs")
 
 
 def fuels_config():
@@ -901,7 +894,7 @@ def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kw
                                 connection=source.connection(force=force),
                                 charge_estimate=charge_estimate(car_state, charge_curves),
                                 # carburants de référence avec leur prix du jour (si la consommation est connue)
-                                offers=dict(offers, flex_days=flex_days.get() if flex_days else None, fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
+                                offers=dict(elec=offers, flex_days=flex_days.get() if flex_days else None, fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
                                                                 else None) for f in fuels]),
                                 # prix de chaque carburant le jour de chaque recharge (équivalent carburant)
                                 fuel_history=history.get({str(r[1])[:10] for r in sheet["charges"]["rows"]})
@@ -983,8 +976,13 @@ def main():
                         "pas d'équivalent %s", f["name"], f["key"], f["name"])
     fuel_prices = {f["key"]: FuelPrice(f["key"], departement) for f in fuels}
     history = FuelHistory([f["key"] for f in fuels if f["l100"]], departement, os.environ.get("DATA_DIR", "").strip())
-    offers = offers_config()
-    flex_days = FlexDays(os.environ.get("DATA_DIR", "").strip()) if all(offers["zen_flex"]["eco"] + offers["zen_flex"]["sob"]) else None
+    try:
+        offers = load_offers(tariffs_dir())
+    except (OSError, ValueError) as exc:
+        sys.exit(f"offres d'électricité : {exc}")
+    # calendrier Zen Flex : lu seulement si une offre affichée s'en sert et a tous ses prix
+    flex_days = FlexDays(os.environ.get("DATA_DIR", "").strip()) \
+        if any(o.get("calendar", {}).get("source") == "zen_flex" and not o["missing"] for o in offers) else None
     # Source de données de la marque (brands/<BRAND>/source.py)
     source = load_source(os.environ.get("BRAND") or "stellantis", os.path.join(APP_DIR, "brands"), os.environ)
     logo = CustomLogo(os.environ.get("DASHBOARD_LOGO"), os.environ.get("DASHBOARD_LOGO_INVERT", "") in ("1", "true", "oui"))
@@ -996,7 +994,8 @@ def main():
             else f"requêtes venant du proxy {gate.trusted_proxy}"
         log.info("mire de connexion active%s (%s)", " avec code TOTP" if gate.totp_secret else "", scope)
     port = int(os.environ.get("PORT", "8080"))
-    log.info("dashboard VE %s sur le port %d (comparatif : %s ; carburants : %s)", APP_VERSION or "(version inconnue)", port, json.dumps(offers),
+    log.info("dashboard VE %s sur le port %d (comparatif : %s ; carburants : %s)", APP_VERSION or "(version inconnue)", port,
+             ", ".join(o["name"] + (" (prix à renseigner)" if o.get("missing") else "") for o in offers),
              ", ".join(f"{f['name']} {f['l100']} L/100 km" for f in fuels))
     ThreadingHTTPServer(("0.0.0.0", port), make_handler(mirror, season, fuel_prices, fuels, history, offers, env_price("BATTERY_KWH"), source,
                                                          os.environ.get("VEHICLE_NAME", "").strip(), gate,

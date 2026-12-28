@@ -52,6 +52,8 @@ jobs:
           persist-credentials: false
       - name: node --check
         run: git ls-files -z '*.js' ':!web/static/vendor/' | xargs -0 -n1 node --check
+      - name: Tests unitaires
+        run: node --test tests/js/offers.test.js
 
   shell:
     name: Shell et workflow

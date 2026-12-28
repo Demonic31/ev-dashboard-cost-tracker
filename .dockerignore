@@ -3,4 +3,5 @@
 *
 !web/
 !brands/*/source.py
+!tariffs/*/offers.json
 !CHANGELOG.md

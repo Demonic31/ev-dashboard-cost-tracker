@@ -6,10 +6,11 @@ ENV PYTHONUNBUFFERED=1 TZ=Europe/Paris
 WORKDIR /app
 COPY web/requirements.txt .
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
-COPY web/dashboard_server.py web/pause_server.py web/vehicle_source.py web/VERSION ./
+COPY web/dashboard_server.py web/pause_server.py web/offers.py web/vehicle_source.py web/VERSION ./
 COPY web/static/ static/
 COPY CHANGELOG.md ./
 COPY brands/ brands/
+COPY tariffs/ tariffs/
 # Données gardées entre deux redémarrages (prix passés du carburant), sur un volume Docker
 RUN mkdir /data && chown 1000:1000 /data
 ENV DATA_DIR=/data
