@@ -336,61 +336,6 @@ function renderKpis() {
 }
 
 // ------------------------------------------------------------------ comparatif des offres
-// Jours fériés français (fixes + lundi de Pâques, Ascension, lundi de Pentecôte)
-const holidays = {};
-function isHoliday(d) {
-  const y = d.getFullYear();
-  if (!holidays[y]) {
-    // Dimanche de Pâques (algorithme de Meeus/Jones/Butcher)
-    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d4 = Math.floor(b / 4), e = b % 4;
-    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d4 - g + 15) % 30;
-    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
-    const month = Math.floor((h + l - 7 * m + 114) / 31), day = (h + l - 7 * m + 114) % 31 + 1;
-    const easter = n => iso(new Date(y, month - 1, day + n));
-    holidays[y] = new Set([`${y}-01-01`, `${y}-05-01`, `${y}-05-08`, `${y}-07-14`, `${y}-08-15`, `${y}-11-01`, `${y}-11-11`, `${y}-12-25`,
-                           easter(1), easter(39), easter(50)]);
-  }
-  return holidays[y].has(iso(d));
-}
-
-// Part du temps de charge passée au prix bas (échantillon toutes les 5 min), null sans heure de fin
-function lowShare(r, isLow) {
-  const start = new Date(r[C.start]), end = new Date(r[2]);
-  if (!(end > start)) return null;
-  const step = 5 * 60e3;
-  let low = 0, n = 0;
-  for (let t = start.getTime() + step / 2; t < end.getTime(); t += step, n++) if (isLow(new Date(t))) low++;
-  return n ? low / n : null;
-}
-const hourOf = d => d.getHours() + d.getMinutes() / 60;
-const inHours = (h, [a, b]) => a > b ? h >= a || h < b : h >= a && h < b;
-// Option Heures creuses, plages saisonnalisées (Enedis, déploiement fin 2025 – 2027 ; 8 h de HC par jour).
-// Plages réelles fixées pour chaque compteur Linky : on retient 23h–7h l'hiver, et l'été 5 h la nuit (1h–6h)
-// plus 3 h l'après-midi (placées dans la fenêtre 11h–17h, sans effet sur des recharges de nuit).
-const HCHP_SEASONS = { winter: { emoji: "❄️", months: "nov.–mars", hours: [[23, 7]] },
-                       summer: { emoji: "☀️", months: "avr.–oct.", hours: [[1, 6], [13, 16]] } };
-const hchpSeason = d => d.getMonth() >= 3 && d.getMonth() <= 9 ? HCHP_SEASONS.summer : HCHP_SEASONS.winter;
-const hchpLow = d => hchpSeason(d).hours.some(h => inHours(hourOf(d), h));
-const hoursLabel = hours => hours.map(([a, b]) => `${a}h–${b % 24}h`).join(", ").replace(/, ([^,]*)$/, " et $1");
-// Zen Flex : mêmes plages tous les jours (HP 8h–13h et 18h–20h, 17 h creuses) ; 20 jours Sobriété par an en semaine,
-// annoncés la veille. Calendrier lu par le serveur dans l'API EDF (offers.flex_days : {jour: eco|sobriete|bonus}) ;
-// un jour Sobriété n'est possible qu'en semaine, du 15 octobre au 15 avril ; un jour possible pas encore relu est
-// approché par la couleur Tempo (Rouge = Sobriété)
-const FLEX_HC = [[0, 8], [13, 18], [20, 24]];
-const flexHc = d => FLEX_HC.some(h => inHours(hourOf(d), h));
-const flexPossible = day => { const d = new Date(day + "T12:00:00"), md = day.slice(5);
-  return d.getDay() % 6 !== 0 && !isHoliday(d) && (md <= "04-15" || md >= "10-15"); };
-function flexSobriety() {
-  const known = data.offers?.flex_days?.days || {};
-  const red = new Set((data.colors || []).filter(c => c.color === "ROUGE").map(c => c.day));
-  const guessed = new Set();  // jours approchés par Tempo
-  return { guessed, isSob: day => {
-    if (!flexPossible(day)) return false;
-    if (day in known) return known[day] === "sobriete";
-    guessed.add(day); return red.has(day);
-  } };
-}
-
 // Coût de chaque tranche d'une recharge (#44, #50) : kWh × pertes × prix de la grille Tempo en vigueur à sa date,
 // ramené au coût calculé par le Sheet (au prorata des kWh si la grille manque)
 function trancheCosts(r) {
@@ -415,19 +360,9 @@ function tempoPrices(day, mix = "") {
 
 function renderOffers() {
   const o = data.offers || {}, coef = num(data.loss_coef || 1), rows = view.charges;
-  // kWh facturés de chaque recharge répartis entre HC et HP de l'option Heures creuses (au prorata du temps de charge ;
-  // sans heure de fin, répartition HC/HP Tempo de la recharge)
-  let hcKwh = 0, hpKwh = 0;
-  rows.forEach(r => {
-    const kwh = [0, 1, 2, 3, 4, 5].reduce((s, i) => s + num(r[C.slots + i]), 0) * coef;
-    const tempoHc = num(r[C.slots]) + num(r[C.slots + 2]) + num(r[C.slots + 4]);
-    const share = lowShare(r, hchpLow) ?? (kwh ? tempoHc * coef / kwh : 0);
-    hcKwh += kwh * share; hpKwh += kwh * (1 - share);
-  });
   // km de l'équivalent essence : trajets enregistrés ou compteur entre recharges, le plus grand des deux
-  const odoKm = num(view.kpi[2]), tripKm = num(view.kpi[7]), km = Math.max(odoKm, tripKm), [hcS, hcE] = data.hc_hours;
+  const odoKm = num(view.kpi[2]), tripKm = num(view.kpi[7]), km = Math.max(odoKm, tripKm);
   const kmSource = !km ? "aucun trajet ni relevé compteur" : tripKm >= odoKm ? "trajets enregistrés" : "compteur entre recharges";
-  const hcLabel = `HC ${hcS}h–${hcE}h`;
   // €/100 km : Tempo = indicateur du Sheet ; offres électriques au même kilométrage (au prorata du coût) ;
   // carburants = L/100 km × prix moyen, indépendant du kilométrage
   const ref = view.cost, ref100 = typeof view.kpi[3] === "number" ? view.kpi[3] : null;
@@ -437,69 +372,20 @@ function renderOffers() {
   const tempoMix = tTot ? `${Math.round(100 * (ts[0] + ts[2] + ts[4]) / tTot)} % en heures creuses · ` +
     [["🔵", 0], ["⚪", 2], ["🔴", 4]].map(([dot, i]) => [dot, Math.round(100 * (ts[i] + ts[i + 1]) / tTot)])
       .filter(([, p]) => p).map(([dot, p]) => `${dot} ${p} %`).join(" ") + " sur la période" : "";
-  const list = [{ name: "Tempo", sub: tempoPrices(view.to, tempoMix), cost: ref, per100: ref100, color: "--accent", group: "ref" }];
-  const elec = (name, sub, cost, color) => ({ name, sub, cost, per100: elec100(cost), color, group: "elec" });
-  list.push(o.base ? elec("Base", `${fr(o.base, 4)} €/kWh`, view.kwh * o.base, "--base")
-                   : { name: "Base", missing: "BASE_PRICE_KWH", group: "elec" });
-  list.push(o.hchp?.hc && o.hchp?.hp
-    ? elec("Heures creuses", Object.values(HCHP_SEASONS).reverse().map(z =>
-             `${z.emoji} ${z.months} HP ${fr(o.hchp.hp, 4)} · HC ${hoursLabel(z.hours)} ${fr(o.hchp.hc, 4)} €/kWh`).join("\n") +
-           (hcKwh + hpKwh ? `\n${fr(100 * hcKwh / (hcKwh + hpKwh), 0)} % en heures creuses sur la période` : "") +
-           "\nPlages indicatives : les heures creuses sont fixées par Enedis pour chaque compteur Linky (voir Méthode de calcul)",
-           hcKwh * o.hchp.hc + hpKwh * o.hchp.hp, "--bleu")
-    : { name: "Heures creuses", missing: "HCHP_HC_PRICE_KWH / HCHP_HP_PRICE_KWH", group: "elec" });
-  // part de chaque catégorie d'une offre sur la période, en %, catégories vides omises
-  const split = (kwh, labels) => { const tot = kwh.reduce((a, b) => a + b, 0);
-    return tot ? "\n" + labels.map((l, i) => [Math.round(100 * kwh[i] / tot), l]).filter(([p]) => p)
-      .map(([p, l]) => `${p} % ${l}`).join(", ") + " sur la période" : ""; };
-  if (o.zen?.low && o.zen?.high) {
-    // kWh facturés répartis au prorata du temps de charge : semaine HC, week-end ou férié, semaine HP ;
-    // sans heure de fin, jour de début et tranches HC/HP Tempo de la recharge
-    const zk = [0, 0, 0];
-    rows.forEach(r => {
-      const kwh = num(r[C.kwh]), w = [0, 0, 0], start = new Date(r[C.start]), end = new Date(r[2]), step = 5 * 60e3;
-      if (end > start) for (let t = start.getTime() + step / 2; t < end.getTime(); t += step) {
-        const d = new Date(t);
-        w[d.getDay() % 6 === 0 || isHoliday(d) ? 1 : inHours(hourOf(d), data.hc_hours.map(Number)) ? 0 : 2]++;
-      }
-      const n = w[0] + w[1] + w[2], bat = [0, 1, 2, 3, 4, 5].reduce((a, i) => a + num(r[C.slots + i]), 0);
-      const hc = bat ? (num(r[C.slots]) + num(r[C.slots + 2]) + num(r[C.slots + 4])) / bat : 1;
-      const f = n ? w.map(x => x / n) : start.getDay() % 6 === 0 || isHoliday(start) ? [0, 1, 0] : [hc, 0, 1 - hc];
-      f.forEach((x, i) => { zk[i] += kwh * x; });
-    });
-    list.push(elec("Zen Week-End + HC", `💼 Semaine HP ${fr(o.zen.high, 4)} · ${hcLabel} ${fr(o.zen.low, 4)} €/kWh` +
-      `\n🏖️ Week-end et jours fériés ${fr(o.zen.low, 4)} €/kWh toute la journée` +
-      split(zk, ["en heures creuses", "le week-end ou un jour férié", "en heures pleines"]),
-      (zk[0] + zk[1]) * o.zen.low + zk[2] * o.zen.high, "--blanc-hc"));
-  } else list.push({ name: "Zen Week-End + HC", missing: "ZEN_LOW_PRICE_KWH / ZEN_HIGH_PRICE_KWH", group: "elec" });
-  const fx = o.zen_flex;
-  if (fx && [...fx.eco, ...fx.sob].every(v => v)) {
-    // kWh facturés répartis au prorata du temps de charge entre HC/HP et jour Éco/Sobriété (5 min par 5 min) ;
-    // sans heure de fin, tranches Tempo de la recharge (Rouge = Sobriété)
-    const flex = flexSobriety();
-    let cost = 0;
-    const fk = [0, 0, 0, 0];
-    rows.forEach(r => {
-      const slots = [0, 1, 2, 3, 4, 5].map(i => num(r[C.slots + i]) * coef), kwh = slots.reduce((a, b) => a + b, 0);
-      const start = new Date(r[C.start]), end = new Date(r[2]), step = 5 * 60e3, w = [0, 0, 0, 0];  // éco HC/HP, sob HC/HP
-      if (end > start) for (let t = start.getTime() + step / 2; t < end.getTime(); t += step) {
-        const d = new Date(t), sob = flex.isSob(iso(d));
-        w[(sob ? 2 : 0) + (flexHc(d) ? 0 : 1)]++;
-      }
-      const n = w.reduce((a, b) => a + b, 0);
-      // sans heure de fin : tranches Tempo de la recharge, jour Sobriété selon le calendrier (Rouge sinon)
-      const sobDay = typeof r[C.start] === "string" && flex.isSob(r[C.start].slice(0, 10));
-      const k = n ? w.map(x => kwh * x / n) : sobDay ? [0, 0, slots[0] + slots[2] + slots[4], slots[1] + slots[3] + slots[5]]
-                                                  : [slots[0] + slots[2] + slots[4], slots[1] + slots[3] + slots[5], 0, 0];
-      cost += k[0] * fx.eco[0] + k[1] * fx.eco[1] + k[2] * fx.sob[0] + k[3] * fx.sob[1];
-      k.forEach((x, i) => { fk[i] += x; });
-    });
-    list.push(elec("Zen Flex", `🟢 Éco HP ${fr(fx.eco[1], 4)} · HC ${hoursLabel(FLEX_HC)} ${fr(fx.eco[0], 4)} €/kWh` +
-      `\n🟠 Sobriété HP ${fr(fx.sob[1], 4)} · HC ${fr(fx.sob[0], 4)} €/kWh` +
-      split(fk, ["en Éco HC", "en Éco HP", "en Sobriété HC", "en Sobriété HP"]) +
-      (flex.guessed.size ? `\nJours Sobriété : calendrier EDF, ${flex.guessed.size} jour(s) pas encore relu(s) approché(s) par Tempo (voir Méthode de calcul)`
-                         : "\nJours Sobriété : calendrier EDF (voir Méthode de calcul)"), cost, "--flex"));
-  } else list.push({ name: "Zen Flex", missing: "ZEN_FLEX_ECO_HC_PRICE_KWH / ZEN_FLEX_ECO_HP_PRICE_KWH / ZEN_FLEX_SOB_HC_PRICE_KWH / ZEN_FLEX_SOB_HP_PRICE_KWH", group: "elec" });
+  // Offres d'électricité : descriptions de tariffs/, calcul commun dans offers.js ; Tempo garde le coût du Sheet
+  const offers = o.elec || [];
+  const ctx = { meterHours: data.hc_hours, colors: data.colors, calendars: { zen_flex: o.flex_days?.days }, format: v => fr(v, 4) };
+  const charges = rows.map(r => {
+    const s = TRANCHES.map((_, i) => num(r[C.slots + i])), bat = s.reduce((a, b) => a + b, 0);
+    return { start: r[C.start], end: r[2], kwh: num(r[C.kwh]), offPeakShare: bat ? (s[0] + s[2] + s[4]) / bat : 1 };
+  });
+  const list = offers.map(x => {
+    if (x.cost === "sheet") return { name: x.name, sub: tempoPrices(view.to, tempoMix), cost: ref, per100: ref100, color: x.color, group: "ref" };
+    if (x.missing.length) return { name: x.name, missing: x.missing.join(" / "), group: "elec" };
+    const res = Offers.compute(x, charges, ctx);
+    return { name: x.name, sub: Offers.detail(x, ctx, view.to, res), cost: res.cost, per100: elec100(res.cost), color: x.color, group: "elec" };
+  });
+  const providers = [...new Set(offers.map(x => x.provider))];
   (o.fuels?.length ? o.fuels : [{ key: "sp98", name: "SP98" }]).forEach(f => {
     const cur = f.current, color = f.key === "gazole" ? "--diesel" : "--petrol";
     if (num(f.l100) && cur && !cur.error)
@@ -514,7 +400,7 @@ function renderOffers() {
   // les offres à renseigner en fin de groupe
   const byCost = (a, b) => (a.missing ? 1 : 0) - (b.missing ? 1 : 0) || (a.missing ? 0 : a.cost - b.cost);
   const group = g => list.filter(x => x.group === g).sort(byCost);
-  const elecs = [list[0], ...group("elec")], fuelsSorted = group("fuel");
+  const elecs = [...group("ref"), ...group("elec")], fuelsSorted = group("fuel");
   const priced = elecs.filter(x => !x.missing);
   const cheapest = priced.length > 1 ? priced.reduce((a, b) => b.cost < a.cost - 0.005 ? b : a) : null;
 
@@ -537,19 +423,12 @@ function renderOffers() {
   };
   const el = document.getElementById("offers");
   el.innerHTML =
-    `<div class="offer sep first"><span>⚡ Abonnements EDF</span><span class="h-bar"></span><span class="cost">Coût</span><span class="per100">€/100 km</span></div>` +
+    `<div class="offer sep first"><span>⚡ Abonnements ${providers.length === 1 ? esc(providers[0]) : "d'électricité"}</span><span class="h-bar"></span><span class="cost">Coût</span><span class="per100">€/100 km</span></div>` +
     elecs.map(line).join("") + `<div class="offer sep"><span>⛽ Équivalents thermiques</span></div>` + fuelsSorted.map(line).join("") +
     `<details class="cal notes-fold"${offerNotesOpen ? " open" : ""}><summary><span class="chev">▸</span> Méthode de calcul</summary><ul class="notes">
     <li>Coût de l'énergie seule (kWh facturés = kWh batterie × ${fr(coef, 2)}), abonnements non compris ; écarts calculés par rapport à Tempo.</li>
-    <li>Heures creuses : nouvelles plages saisonnalisées, déployées par Enedis de fin 2025 à 2027 (8 h creuses par jour, mêmes prix été comme hiver).
-      Plages retenues ici : hiver (nov.–mars) ${hoursLabel(HCHP_SEASONS.winter.hours)} ; été (avr.–oct.) ${hoursLabel(HCHP_SEASONS.summer.hours)},
-      les 3 h de l'après-midi placées arbitrairement dans la fenêtre 11h–17h, sans effet sur des recharges de nuit.
-      Les heures creuses réelles sont fixées par Enedis pour chaque compteur Linky et diffèrent d'un logement à l'autre : le résultat reste une estimation.</li>
-    <li>Zen suppose les mêmes heures creuses que Tempo (${hcLabel}, onglet Paramètres).</li>
-    <li>Zen Flex : 17 h creuses par jour (HP 8h–13h et 18h–20h), et 20 jours Sobriété par an en semaine, de mi-octobre à mi-avril, annoncés la veille par EDF.
-      Leur calendrier est lu dans l'API du site EDF (non documentée, susceptible de changer) et gardé en cache ;
-      un jour pas encore relu est approché par la couleur Tempo (Rouge = Sobriété).</li>
-    <li>Heures creuses, Zen et Zen Flex sont répartis au prorata du temps de charge.</li>
+    ${offers.map(x => Offers.method(x, ctx)).filter(Boolean).map(t => `<li>${esc(t)}</li>`).join("\n    ")}
+    <li>Les offres à plusieurs prix sont réparties au prorata du temps de charge.</li>
     <li>€/100 km : Tempo selon l'indicateur du Sheet (km compteur entre recharges) ; les autres offres d'électricité au même kilométrage ; carburants = consommation × prix moyen.</li>
     <li>Coût des carburants : ${fr(km, 0)} km parcourus sur la période (${kmSource}) ; prix moyen du carburant relu chaque jour.</li></ul></details>`;
   el.querySelector("details").addEventListener("toggle", e => { offerNotesOpen = e.target.open; });

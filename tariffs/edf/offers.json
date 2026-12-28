@@ -1,0 +1,97 @@
+{
+  "provider": "EDF",
+  "offers": [
+    {
+      "id": "tempo",
+      "name": "Tempo",
+      "color": "--accent",
+      "cost": "sheet"
+    },
+    {
+      "id": "base",
+      "name": "Base",
+      "color": "--base",
+      "prices": { "all": { "env": "BASE_PRICE_KWH" } },
+      "rules": [{ "price": "all" }],
+      "detail": ["{price.all} €/kWh"]
+    },
+    {
+      "id": "heures-creuses",
+      "name": "Heures creuses",
+      "color": "--bleu",
+      "prices": {
+        "hc": { "env": "HCHP_HC_PRICE_KWH" },
+        "hp": { "env": "HCHP_HP_PRICE_KWH" }
+      },
+      "hours": { "hiver": [[23, 7]], "ete": [[1, 6], [13, 16]] },
+      "rules": [
+        { "months": [4, 10], "hours": "ete", "price": "hc", "part": "en heures creuses" },
+        { "months": [11, 3], "hours": "hiver", "price": "hc", "part": "en heures creuses" },
+        { "price": "hp" }
+      ],
+      "detail": [
+        "☀️ avr.–oct. HP {price.hp} · HC {hours.ete} {price.hc} €/kWh",
+        "❄️ nov.–mars HP {price.hp} · HC {hours.hiver} {price.hc} €/kWh",
+        "{split}",
+        "Plages indicatives : les heures creuses sont fixées par Enedis pour chaque compteur Linky (voir Méthode de calcul)"
+      ],
+      "method": "Heures creuses : nouvelles plages saisonnalisées, déployées par Enedis de fin 2025 à 2027 (8 h creuses par jour, mêmes prix été comme hiver). Plages retenues ici : hiver (nov.–mars) {hours.hiver} ; été (avr.–oct.) {hours.ete}, les 3 h de l'après-midi placées arbitrairement dans la fenêtre 11h–17h, sans effet sur des recharges de nuit. Les heures creuses réelles sont fixées par Enedis pour chaque compteur Linky et diffèrent d'un logement à l'autre : le résultat reste une estimation."
+    },
+    {
+      "id": "zen-week-end",
+      "name": "Zen Week-End + HC",
+      "color": "--blanc-hc",
+      "prices": {
+        "low": { "env": "ZEN_LOW_PRICE_KWH" },
+        "high": { "env": "ZEN_HIGH_PRICE_KWH" }
+      },
+      "rules": [
+        { "days": ["weekend", "holiday"], "price": "low", "part": "le week-end ou un jour férié" },
+        { "hours": "meter", "price": "low", "part": "en heures creuses" },
+        { "price": "high", "part": "en heures pleines" }
+      ],
+      "parts": ["en heures creuses", "le week-end ou un jour férié", "en heures pleines"],
+      "detail": [
+        "💼 Semaine HP {price.high} · HC {hours.meter} {price.low} €/kWh",
+        "🏖️ Week-end et jours fériés {price.low} €/kWh toute la journée",
+        "{split}"
+      ],
+      "method": "Zen suppose les mêmes heures creuses que Tempo (HC {hours.meter}, onglet Paramètres)."
+    },
+    {
+      "id": "zen-flex",
+      "name": "Zen Flex",
+      "color": "--flex",
+      "prices": {
+        "eco_hc": { "env": "ZEN_FLEX_ECO_HC_PRICE_KWH" },
+        "eco_hp": { "env": "ZEN_FLEX_ECO_HP_PRICE_KWH" },
+        "sob_hc": { "env": "ZEN_FLEX_SOB_HC_PRICE_KWH" },
+        "sob_hp": { "env": "ZEN_FLEX_SOB_HP_PRICE_KWH" }
+      },
+      "hours": { "hc": [[0, 8], [13, 18], [20, 24]] },
+      "calendar": {
+        "source": "zen_flex",
+        "type": "sobriete",
+        "from": "10-15",
+        "to": "04-15",
+        "weekdays_only": true,
+        "guess_tempo": "ROUGE",
+        "label": "Jours Sobriété : calendrier EDF"
+      },
+      "rules": [
+        { "calendar": true, "hours": "hc", "price": "sob_hc", "part": "en Sobriété HC" },
+        { "calendar": true, "price": "sob_hp", "part": "en Sobriété HP" },
+        { "hours": "hc", "price": "eco_hc", "part": "en Éco HC" },
+        { "price": "eco_hp", "part": "en Éco HP" }
+      ],
+      "parts": ["en Éco HC", "en Éco HP", "en Sobriété HC", "en Sobriété HP"],
+      "detail": [
+        "🟢 Éco HP {price.eco_hp} · HC {hours.hc} {price.eco_hc} €/kWh",
+        "🟠 Sobriété HP {price.sob_hp} · HC {price.sob_hc} €/kWh",
+        "{split}",
+        "{calendar}"
+      ],
+      "method": "Zen Flex : 17 h creuses par jour (HP 8h–13h et 18h–20h), et 20 jours Sobriété par an en semaine, de mi-octobre à mi-avril, annoncés la veille par EDF. Leur calendrier est lu dans l'API du site EDF (non documentée, susceptible de changer) et gardé en cache ; un jour pas encore relu est approché par la couleur Tempo (Rouge = Sobriété)."
+    }
+  ]
+}

@@ -6,6 +6,14 @@ Dates figées autour du 5 novembre 2026 : shots.js règle l'horloge du navigateu
 import json, os, random, sys
 from datetime import datetime, timedelta, date
 
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+sys.path.insert(0, os.path.join(ROOT, "web"))
+from offers import load_offers  # noqa: E402
+
+# Prix de l'exemple de configuration
+with open(os.path.join(ROOT, ".env.example"), encoding="utf-8") as f:
+    PRICES = dict(line.strip().split("=", 1) for line in f if "_PRICE_KWH=" in line and not line.startswith("#"))
+
 random.seed(208)
 BAT, LOSS = 46.0, 1.15
 PRICE = {("BLEU", "HC"): 0.1288, ("BLEU", "HP"): 0.1552, ("BLANC", "HC"): 0.1447,
@@ -135,7 +143,7 @@ data = {
                       "median_rate": med, "median_count": 4},
     "charge_estimate": {"from_at": start_now, "from_level": round(level), "from_autonomy": round(2.9 * level), "rate": round(med, 3),
                         "source": "médiane des 4 dernières recharges", "target": 100, "car_end_at": "2026-11-06T01:30:40+00:00"},
-    "offers": {"base": 0.1985, "hchp": {"hc": 0.1589, "hp": 0.2142}, "zen": {"low": 0.1692, "high": 0.226}, "zen_flex": {"eco": [0.1595, 0.2142], "sob": [0.2142, 0.7467]},
+    "offers": {"elec": load_offers(os.path.join(ROOT, "tariffs"), PRICES),
                "flex_days": {"days": {"2026-10-30": "eco", "2026-11-02": "eco", "2026-11-03": "sobriete", "2026-11-04": "eco",
                                       "2026-11-05": "eco"}, "since": "2023-11-01", "fetched_at": now},
                "fuels": [{"key": "sp98", "name": "SP98", "l100": 7.0, "current": cur("sp98", "SP98")},
