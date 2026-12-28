@@ -1,0 +1,6 @@
+# Contexte de build de l'image de la synchro (racine du dépôt) : liste blanche de ce qu'elle embarque.
+# Tout le reste en est exclu, en particulier .env, secrets/, psacc/ (jetons, positions GPS) et local/.
+*
+!core/*.py
+!brands/stellantis/sync/requirements.txt
+!brands/stellantis/sync/psacc_sheets_sync.py

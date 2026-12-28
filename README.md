@@ -90,6 +90,7 @@ Chaque marque a sa synchro, qui remplit le Sheet au format commun (voir celle de
 * **Saisies à la main** : une charge dont l'ID ne commence pas par `C-` (source p. ex. `manuel (estimation)`), ou un trajet dont l'ID ne commence pas par `T-` (p. ex. `M-<début UTC>`, import d'un export CSV de l'application de la marque), sont gardés tels quels ; la synchro n'écrit pas un trajet qui chevauche un trajet saisi à la main. Sans conso connue, laisser `E:F` vides : le kWh/100 km (voiture) du `Dashboard` ne compte que les km des trajets dont les kWh sont renseignés.
 * **Km de la première charge** (`Recharges!U2`) : faute de charge précédente, la référence est le dernier compteur des `Trajets` terminés avant le jour de la charge, à défaut le compteur au départ du premier trajet du jour de la charge.
 * **Écriture** : jamais la ligne 1 ni les colonnes de formules (`O:W` des recharges, `H` des trajets), aucune insertion de ligne. Upsert par identifiant, lignes gardées triées par date de début. Relancer ne crée aucun doublon.
+* **Base SQLite** (en préparation de la suite) : la synchro tient en parallèle une base locale et vérifie à chaque passage que ses calculs ([`core/`](core/)) donnent les mêmes valeurs que le Sheet, qui reste la référence du dashboard.
 
 | Variable (`.env`) | Défaut | Rôle |
 | :--- | :--- | :--- |
@@ -230,6 +231,14 @@ La version installée s'affiche en bas du dashboard. `--remove-orphans` retire l
 ## 💾 Sauvegarde
 
 À garder : `.env`, `secrets/`, `local/` et les données de la marque (Stellantis : `psacc/config/`, voir [sa sauvegarde](brands/stellantis/README.md#-sauvegarde)). Le Google Sheet est sauvegardé par Google Drive.
+
+## 🧪 Tests
+
+Calculs, base SQLite, comparaison avec le Sheet et synchro, sur des données fictives (Python 3.11 et `requests`, sans réseau) :
+
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ## 🔒 Sécurité
 

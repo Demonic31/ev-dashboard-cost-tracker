@@ -4,6 +4,11 @@ Résumé de chaque version, affiché dans le dashboard (clic sur le numéro de v
 
 Format : un titre `## <version> — <AAAA-MM-JJ>` par version, puis des puces `- ` d'une ligne (`**gras**` et `` `code` `` acceptés).
 
+## 0.20.0 — 2026-12-28
+- **Base SQLite en parallèle du Sheet** : la synchro y enregistre recharges, trajets et couleurs Tempo, historique et saisies manuelles compris.
+- **Calculs vérifiés à chaque synchro** : coûts, kilomètres et totaux recalculés en Python et comparés à ceux du Sheet, tout écart est signalé dans les journaux.
+- **Rien ne change à l'écran** : le Sheet reste la référence du dashboard.
+
 ## 0.19.0 — 2026-12-28
 - **Alerte « Connexion à la voiture perdue »** : bandeau en haut de page avec la date du dernier contact et la marche à suivre pour se reconnecter.
 - **Journaux de la synchro** : un avertissement à chaque passage tant que la connexion à la voiture est perdue.

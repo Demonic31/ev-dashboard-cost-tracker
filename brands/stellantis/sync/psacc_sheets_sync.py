@@ -4,6 +4,10 @@
 Lit une copie de la base SQLite de psacc (dates en UTC), convertit en heure de Paris, répartit l'énergie de
 chaque recharge par couleur / tranche Tempo puis met à jour les onglets « Couleurs Tempo » (A:B),
 « Recharges » (A:N) et « Trajets » (A:G). Ne touche jamais à la ligne 1 ni aux autres colonnes.
+
+Si DB_PATH est renseigné, remplit aussi une base SQLite (paquet core/) et compare ses calculs à ceux du Sheet, qui
+reste la référence : une panne de cette base n'empêche jamais l'écriture du Sheet. --compare : un passage sans rien
+écrire dans le Sheet, code de sortie 0 si tout concorde, 1 sinon.
 """
 import argparse
 import bisect
@@ -22,6 +26,13 @@ from zoneinfo import ZoneInfo
 import requests
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
+
+# -I (isolé) retire le dossier du script de sys.path : paquet core/, copié à côté du script dans l'image
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, APP_DIR)
+from core import engine, store  # noqa: E402  pylint: disable=wrong-import-position
+from core import sheet as core_sheet  # noqa: E402  pylint: disable=wrong-import-position
+from core.tempo import iso_utc  # noqa: E402  pylint: disable=wrong-import-position
 
 PARIS = ZoneInfo("Europe/Paris")
 UTC = timezone.utc
@@ -442,7 +453,115 @@ def warn_if_disconnected(config_dir, now):
                     "(/config_login) puis le redémarrer", fmt_paris(last_ok))
 
 
-def run_once(cfg, dry_run):
+# --------------------------------------------------------------------------- base SQLite
+
+def db_charges(charges, charge_rows):
+    """Recharges pour la base : dates exactes et mêmes valeurs arrondies que le Sheet (sans celles en attente)."""
+    by_id = {c["id"]: c for c in charges}
+    return [{"id": row[0], "start_at": iso_utc(by_id[row[0]]["start"]), "end_at": iso_utc(by_id[row[0]]["stop"]),
+             "start_level": row[3], "end_level": row[4], "kwh": row[5], "mileage": None if row[6] == "" else row[6],
+             "slots": row[7:13], "source": row[13], "manual": False} for row in charge_rows]
+
+
+def db_trips(trips):
+    """Trajets clos, y compris ceux qui chevauchent une saisie manuelle (écartés à la lecture)."""
+    out = []
+    for t in trips:
+        if not t["provisional"]:
+            row = trip_row(t)
+            out.append({"id": row[0], "start_at": iso_utc(t["start"]), "end_at": iso_utc(t["end"]),
+                        "distance": row[3], "kwh": row[4], "kwh_100": row[5], "mileage": row[6], "manual": False})
+    return out
+
+
+def db_vehicle(conn, car):
+    return store.ensure_vehicle(conn, car["vin"], "stellantis", car.get("label"), car["battery_power"])
+
+
+def fmt_stats(stats):
+    return ", ".join(f"{v} {k}" for k, v in stats.items())
+
+
+def store_psacc(cfg, car, charges, charge_rows, trips, colors):
+    conn = store.open_db(cfg["db_path"])
+    try:
+        with store.transaction(conn):
+            vehicle = db_vehicle(conn, car)
+            store.set_colors(conn, {day.isoformat(): color for day, color in colors.items()})
+            charge_stats = store.upsert_charges(conn, vehicle, db_charges(charges, charge_rows))
+            trip_stats = store.upsert_trips(conn, vehicle, db_trips(trips))
+    finally:
+        conn.close()
+    log.info("SQLite : %d recharge(s) (%s), %d trajet(s) (%s)", sum(charge_stats.values()), fmt_stats(charge_stats),
+             sum(trip_stats.values()), fmt_stats(trip_stats))
+
+
+def store_sheet_rows(cfg, car, ex_colors, ex_charges, ex_trips):
+    """Reprend du Sheet l'historique et les saisies manuelles, tant qu'il est la référence."""
+    tables = (("charges", ex_charges, core_sheet.charge_from_row, store.add_missing_charges),
+              ("trips", ex_trips, core_sheet.trip_from_row, store.add_missing_trips))
+    conn = store.open_db(cfg["db_path"])
+    try:
+        with store.transaction(conn):
+            vehicle = db_vehicle(conn, car)
+            for table, raw, convert, add_missing in tables:
+                rows = [r for r in map(convert, raw) if r is not None]
+                added = add_missing(conn, vehicle, [r for r in rows if not r["manual"]])
+                if added:
+                    log.info("SQLite : %d ligne(s) d'historique reprise(s) du Sheet (%s)", added, table)
+                # un onglet lu vide ne doit pas effacer les saisies de la base
+                if any(r and r[0] not in ("", None) for r in raw):
+                    stats = store.mirror_manual(conn, table, vehicle, [r for r in rows if r["manual"]])
+                    if stats["ajoutées"] or stats["mises à jour"] or stats["supprimées"]:
+                        log.info("SQLite : saisies manuelles (%s) : %s", table, fmt_stats(stats))
+            known = store.load_colors(conn)
+            store.set_colors(conn, {day: color for day, color in core_sheet.colors_from_rows(ex_colors).items()
+                                    if day not in known})
+    finally:
+        conn.close()
+
+
+def check_sqlite(cfg, car, sheets):
+    """Compare les calculs faits sur la base aux valeurs du Sheet ; True si tout concorde."""
+    values = sheets.read(list(core_sheet.RANGES.values()))
+    conn = store.open_db(cfg["db_path"])
+    try:
+        with store.transaction(conn):
+            vehicle = db_vehicle(conn, car)
+            charges, trips = store.load_charges(conn, vehicle), store.load_trips(conn, vehicle)
+            colors = store.load_colors(conn)
+    finally:
+        conn.close()
+    computed = engine.compute(charges, trips, colors, cfg["loss"])
+    gaps = core_sheet.compare(dict(zip(core_sheet.RANGES, values)), computed)
+    if not gaps:
+        log.info("SQLite = Sheet : %d recharge(s), %d trajet(s), coût total %.4f €", len(computed["charges"]["rows"]),
+                 len(computed["trips"]["rows"]), computed["kpi"][0]["value"])
+        return True
+    log.warning("SQLite ≠ Sheet : %d écart(s)", len(gaps))
+    for gap in gaps[:20]:
+        log.warning("  %s", gap)
+    return False
+
+
+def with_sqlite(cfg, dry_run, strict, action, *args):
+    """Garde de la base : sans DB_PATH ou en dry-run rien n'est fait ; une erreur est journalisée et la synchro
+    du Sheet continue, sauf avec --compare (strict)."""
+    if not cfg["db_path"] or dry_run:
+        return None
+    try:
+        return action(cfg, *args)
+    except Exception:  # pylint: disable=broad-except
+        if strict:
+            raise
+        log.exception("SQLite : échec de %s (le Sheet n'est pas touché)", action.__name__)
+        return None
+
+
+# --------------------------------------------------------------------------- passage
+
+def run_once(cfg, dry_run, compare=False):
+    """Un passage. Avec `compare`, rien n'est écrit dans le Sheet et le résultat de la comparaison est renvoyé."""
     now = datetime.now(UTC)
     warn_if_disconnected(cfg["config_dir"], now)
     with tempfile.TemporaryDirectory() as tmp:
@@ -476,10 +595,13 @@ def run_once(cfg, dry_run):
     if len(trip_rows) < len(trips):
         log.info("dernier trajet encore ouvert, repris au prochain passage")
 
+    with_sqlite(cfg, dry_run, compare, store_psacc, car, charges, charge_rows, trips, colors)
+
     sheets = Sheets(cfg["credentials"], cfg["spreadsheet_id"])
     grid = sheets.grid()
     ex_colors, ex_charges, ex_trips = sheets.read([f"'{TAB_COLORS}'!A2:B", f"'{TAB_CHARGES}'!A2:N",
                                                    f"'{TAB_TRIPS}'!A2:G"])
+    with_sqlite(cfg, dry_run, compare, store_sheet_rows, car, ex_colors, ex_charges, ex_trips)
     color_rows = [[d.isoformat(), c] for d, c in sorted(colors.items())]
     trip_rows = drop_overlapping_manual(trip_rows, ex_trips)
     plans = {
@@ -507,10 +629,18 @@ def run_once(cfg, dry_run):
 
     if dry_run:
         log.info("dry-run : %d ajout(s) de lignes à la grille et %d plage(s) non écrites", len(structure), len(data))
-        return
+        return None
+    if compare:
+        if structure or data:
+            log.warning("le Sheet a %d plage(s) en attente d'écriture : des écarts sont possibles", len(data))
+        return with_sqlite(cfg, dry_run, compare, check_sqlite, car, sheets)
     sheets.structure(structure)
     sheets.write(data)
     log.info("synchro terminée : %d opération(s) de structure, %d plage(s) écrites", len(structure), len(data))
+    # après une écriture, les formules peuvent ne pas être recalculées : comparaison au passage suivant
+    if not structure and not data:
+        with_sqlite(cfg, dry_run, compare, check_sqlite, car, sheets)
+    return None
 
 
 def main():
@@ -519,24 +649,45 @@ def main():
     parser.add_argument("--once", action="store_true", help="un seul passage puis sortie")
     parser.add_argument("--check-wakeup", action="store_true",
                         help="contrôle de charge immédiat (réveil si en charge, sauf --dry-run) puis sortie")
+    parser.add_argument("--compare", action="store_true",
+                        help="remplit SQLite, compare avec le Sheet sans y écrire puis sort (0 : aucun écart, 1 sinon)")
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug or os.environ.get("DEBUG") else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
 
+    try:
+        loss = float((os.environ.get("CHARGE_LOSS_COEF", "").strip() or "1.15").replace(",", "."))
+    except ValueError:
+        loss = 0
+    if not 0 < loss < float("inf"):
+        parser.error("CHARGE_LOSS_COEF invalide (nombre positif attendu, ex. 1.15)")
     cfg = {
         "config_dir": os.environ.get("PSACC_CONFIG_DIR", "/config"),
         "credentials": os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "/secrets/google-sa.json"),
         "spreadsheet_id": os.environ.get("SPREADSHEET_ID") or parser.error("SPREADSHEET_ID manquant"),
         "vin": os.environ.get("VIN") or None,
         "tempo_api": os.environ.get("TEMPO_API_URL", "https://www.api-couleur-tempo.fr/api"),
+        "db_path": os.environ.get("DB_PATH", "").strip(),
+        "loss": loss,
     }
     interval = int(os.environ.get("SYNC_INTERVAL", "3600"))
     dry_run = args.dry_run or os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
     psacc_url = os.environ.get("PSACC_URL", "http://psacc:5000").rstrip("/")
     wakeup_times = parse_wakeup_times(os.environ.get("WAKEUP_AT", "03:00,05:55"))
 
+    if args.compare:
+        if not cfg["db_path"]:
+            parser.error("--compare : DB_PATH manquant")
+        if dry_run:
+            parser.error("--compare est incompatible avec le dry-run (--dry-run ou DRY_RUN)")
+        try:
+            same = run_once(cfg, dry_run, compare=True)
+        except Exception:  # pylint: disable=broad-except
+            log.exception("comparaison impossible")
+            sys.exit(1)
+        sys.exit(0 if same else 1)
     if args.check_wakeup:
         wakeup_if_charging(psacc_url, cfg["vin"] or load_car(cfg["config_dir"])["vin"], dry_run)
         return
