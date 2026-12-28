@@ -16,7 +16,10 @@ services:
       - ../../psacc/config:/config
 
   psacc-sheets-sync:
-    build: ./sync
+    build:
+      # racine du dépôt, pour embarquer core/ (voir sync/Dockerfile.dockerignore)
+      context: ../..
+      dockerfile: brands/stellantis/sync/Dockerfile
     image: psacc-sheets-sync:local
     container_name: psacc-sheets-sync
     restart: unless-stopped
@@ -32,11 +35,18 @@ services:
       # Contrôle de charge et réveil par l'API web de psacc (réseau Docker interne)
       PSACC_URL: http://psacc:5000
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-sa
+      # Base SQLite en parallèle du Sheet ; coefficient de pertes égal à Paramètres!B12
+      DB_PATH: /db/ev.db
+      CHARGE_LOSS_COEF: ${CHARGE_LOSS_COEF:-1.15}
     volumes:
       - ../../psacc/config:/config:ro
+      - ev-db:/db
     secrets:
       - google-sa
 
 secrets:
   google-sa:
     file: ../../secrets/google-sa.json
+
+volumes:
+  ev-db:

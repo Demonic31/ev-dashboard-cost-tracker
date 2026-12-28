@@ -45,6 +45,7 @@ docker compose logs -f psacc-sheets-sync
 | `SYNC_INTERVAL` | `3600` | Secondes entre deux passages de la synchro |
 | `DRY_RUN` | `false` | `true` : calcule et journalise sans écrire (et n'envoie aucun réveil) |
 | `WAKEUP_AT` | `03:00,05:55` | Heures (Paris) de réveil de la voiture, seulement si une charge est en cours ; vide = jamais |
+| `CHARGE_LOSS_COEF` | `1.15` | Pertes de charge des calculs de la base SQLite ; doit être égal à `Paramètres!B12` |
 
 ## 🔍 Fonctionnement de la synchro
 
@@ -57,6 +58,25 @@ docker compose logs -f psacc-sheets-sync
 * **Km de la première charge** (`Recharges!U2`) : faute de charge précédente, la référence est le dernier compteur des `Trajets` terminés avant le jour de la charge (compteur de fin de journée), à défaut le compteur au départ du premier trajet du jour de la charge.
 * **Charges saisies à la main** (`Recharges`, ID ne commençant pas par `C-`, source p. ex. `manuel (estimation)`) : gardées telles quelles par la synchro, triées par date avec les autres.
 * **Écriture** : jamais la ligne 1 ni les colonnes de formules (`O:W` des recharges, `H` des trajets), aucune insertion de ligne (la formule `U2` utilise des plages fixes). Upsert par identifiant, lignes gardées triées par date de début ; si une charge doit s'intercaler, les lignes suivantes sont décalées dans `A:N` et un avertissement invite à vérifier les notes de la colonne `O`. Une lecture et au plus deux écritures groupées par passage (quotas Sheets), avec reprise automatique sur erreur 429/5xx. Relancer ne crée aucun doublon.
+
+## 🗄️ Base SQLite (en parallèle du Sheet)
+
+La synchro enregistre aussi véhicule, recharges, trajets et couleurs Tempo dans une base SQLite (volume Docker `ev-db`, `/db/ev.db`), et le paquet [`core/`](../../core/) y refait tous les calculs du Sheet. Le Sheet reste la référence : le dashboard ne lit que lui, et une panne de la base n'empêche jamais sa mise à jour.
+
+* **Reprise automatique** à chaque passage : l'historique absent de la base et les saisies manuelles (ajouts, corrections, suppressions) sont recopiés depuis le Sheet.
+* **Comparaison** à chaque passage qui n'a rien écrit dans le Sheet : les journaux disent `SQLite = Sheet` ou listent les écarts. À la demande, sans rien écrire dans le Sheet (code de sortie 0 si tout concorde, 1 sinon) :
+
+```bash
+docker compose run --rm psacc-sheets-sync --compare
+```
+
+* **Tarifs** : à chaque évolution des prix, ajouter la ligne dans [`core/tempo.py`](../../core/tempo.py) en même temps que dans l'onglet `Paramètres`, puis reconstruire l'image (`docker compose up -d --build psacc-sheets-sync`).
+* **Sauvegarde** (copie cohérente, synchro en marche) :
+
+```bash
+docker compose exec psacc-sheets-sync python -c "import sqlite3; d=sqlite3.connect('/tmp/ev.db'); sqlite3.connect('/db/ev.db').backup(d); d.close()"
+docker compose cp psacc-sheets-sync:/tmp/ev.db ~/ev-db-$(date +%F).db
+```
 
 ## 🖥️ Données fournies au dashboard
 
