@@ -65,11 +65,6 @@
   .period { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px; padding: 10px 16px; }
   .period label { color: var(--muted); font-size: .85rem; }
   .period .range { color: var(--muted); font-size: .85rem; margin-left: auto; }
-  .soh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 16px; padding: 10px 16px; }
-  .soh .label { color: var(--muted); font-size: .85rem; }
-  .soh .n { font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .soh .gauge { width: 140px; margin-top: 0; }
-  .soh small { color: var(--muted); font-size: .76rem; }
   .car { margin-bottom: 16px; }
   .car .items { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   @media (max-width: 640px) { .car .items { grid-template-columns: 1fr 1fr; } }
@@ -153,15 +148,22 @@
   .dlg-close { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 8px;
     width: 32px; height: 32px; padding: 0; cursor: pointer; display: grid; place-items: center; }
   .dlg-close svg { display: block; }
-  /* 9 tuiles : 2 colonnes sur mobile (la dernière sur toute la largeur), 3 × 3 au-delà */
-  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  /* Tuiles : --cols colonnes selon leur nombre (app.js) ; 3 sur tablette, 2 sur mobile, où la dernière complète sa ligne */
+  .kpis { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  @media (min-width: 641px) and (max-width: 960px) {
+    .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kpis > .kpi:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+    .kpis > .kpi:last-child:nth-child(3n + 2) { grid-column: span 2; }
+  }
   @media (max-width: 640px) {
-    .kpis { grid-template-columns: 1fr 1fr; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; text-align: center; }
   }
   .kpi .label { color: var(--muted); font-size: .8rem; }
+  .kpi .label em { font-style: normal; font-size: .7rem; padding: 0 5px; border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
   .kpi .value { font-size: 1.45rem; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .kpi .sub { color: var(--muted); font-size: .78rem; }
+  .kpi .value small { color: var(--muted); font-size: .76rem; font-weight: 400; white-space: nowrap; }
+  .kpi .gauge { margin-top: 2px; }
   .kpi.main .value { color: var(--accent); }
   .offers { margin-bottom: 16px; }
   .offers.last { margin: 16px 0 0; }
@@ -276,8 +278,6 @@
   </header>
   <div class="error" id="error"></div>
   <div class="alert" id="connection" role="alert" hidden></div>
-
-  <section class="card soh" id="soh" hidden></section>
 
   <section class="card car" id="car" hidden>
     <h2>🚗 Voiture <small id="carAt"></small></h2>
