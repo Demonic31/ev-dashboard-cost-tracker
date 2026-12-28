@@ -4,6 +4,11 @@ Résumé de chaque version, affiché dans le dashboard (clic sur le numéro de v
 
 Format : un titre `## <version> — <AAAA-MM-JJ>` par version, puis des puces `- ` d'une ligne (`**gras**` et `` `code` `` acceptés).
 
+## 0.23.0 — 2026-12-28
+- **Tarifs d'électricité automatiques** : prix du kWh relus chaque jour chez la CRE (Base, Heures creuses) et EDF (offres Zen), et appliqués à la date de chaque recharge.
+- **Puissance souscrite** : `SUBSCRIBED_KVA`, dans `.env`, choisit la bonne ligne des grilles.
+- **Alertes sous le comparatif** : nouveau tarif Tempo absent du Sheet, prix du `.env` dépassé, source illisible.
+
 ## 0.22.0 — 2026-12-28
 - **Format commun des offres d'électricité** : leurs règles sont décrites dans `tariffs/`, avec un seul calcul pour toutes ; les montants ne changent pas.
 - **Choix des offres affichées** dans le comparatif avec `OFFERS`, dans `.env` (vide = toutes).

@@ -11,7 +11,7 @@
       "id": "base",
       "name": "Base",
       "color": "--base",
-      "prices": { "all": { "env": "BASE_PRICE_KWH" } },
+      "prices": { "all": { "source": "cre_base.all", "env": "BASE_PRICE_KWH" } },
       "rules": [{ "price": "all" }],
       "detail": ["{price.all} €/kWh"]
     },
@@ -20,8 +20,8 @@
       "name": "Heures creuses",
       "color": "--bleu",
       "prices": {
-        "hc": { "env": "HCHP_HC_PRICE_KWH" },
-        "hp": { "env": "HCHP_HP_PRICE_KWH" }
+        "hc": { "source": "cre_hphc.hc", "env": "HCHP_HC_PRICE_KWH" },
+        "hp": { "source": "cre_hphc.hp", "env": "HCHP_HP_PRICE_KWH" }
       },
       "hours": { "hiver": [[23, 7]], "ete": [[1, 6], [13, 16]] },
       "rules": [
@@ -42,8 +42,8 @@
       "name": "Zen Week-End + HC",
       "color": "--blanc-hc",
       "prices": {
-        "low": { "env": "ZEN_LOW_PRICE_KWH" },
-        "high": { "env": "ZEN_HIGH_PRICE_KWH" }
+        "low": { "source": "edf_zen_hc.low", "env": "ZEN_LOW_PRICE_KWH" },
+        "high": { "source": "edf_zen_hc.high", "env": "ZEN_HIGH_PRICE_KWH" }
       },
       "rules": [
         { "days": ["weekend", "holiday"], "price": "low", "part": "le week-end ou un jour férié" },
@@ -63,10 +63,10 @@
       "name": "Zen Flex",
       "color": "--flex",
       "prices": {
-        "eco_hc": { "env": "ZEN_FLEX_ECO_HC_PRICE_KWH" },
-        "eco_hp": { "env": "ZEN_FLEX_ECO_HP_PRICE_KWH" },
-        "sob_hc": { "env": "ZEN_FLEX_SOB_HC_PRICE_KWH" },
-        "sob_hp": { "env": "ZEN_FLEX_SOB_HP_PRICE_KWH" }
+        "eco_hc": { "source": "edf_zen_flex.eco_hc", "env": "ZEN_FLEX_ECO_HC_PRICE_KWH" },
+        "eco_hp": { "source": "edf_zen_flex.eco_hp", "env": "ZEN_FLEX_ECO_HP_PRICE_KWH" },
+        "sob_hc": { "source": "edf_zen_flex.sob_hc", "env": "ZEN_FLEX_SOB_HC_PRICE_KWH" },
+        "sob_hp": { "source": "edf_zen_flex.sob_hp", "env": "ZEN_FLEX_SOB_HP_PRICE_KWH" }
       },
       "hours": { "hc": [[0, 8], [13, 18], [20, 24]] },
       "calendar": {

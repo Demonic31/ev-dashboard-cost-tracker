@@ -41,7 +41,8 @@ from google.oauth2 import service_account
 # -I (isolé) retire le dossier du script de sys.path : modules du dashboard et sources de marque (brands/)
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP_DIR)
-from offers import env_price, load_offers  # noqa: E402  pylint: disable=wrong-import-position
+from offers import env_price, load_offers, price_offers  # noqa: E402  pylint: disable=wrong-import-position
+from tariffs import Tariffs, subscribed_kva  # noqa: E402  pylint: disable=wrong-import-position
 from vehicle_source import cached, load_source  # noqa: E402  pylint: disable=wrong-import-position
 
 SHEET_EPOCH = datetime(1899, 12, 30)
@@ -768,7 +769,7 @@ def index_page(logo):
     return html.encode()
 
 
-def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kwh, source, vehicle_name, gate, logo, flex_days):
+def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kwh, source, vehicle_name, gate, logo, flex_days, tariffs, kva):
     class Handler(BaseHTTPRequestHandler):
         server_version = "ev-dashboard"
 
@@ -888,13 +889,17 @@ def make_handler(mirror, season, fuel_prices, fuels, history, offers, battery_kw
                     force = "refresh=1" in self.path
                     sheet = mirror.get(force=force)
                     car_state, charge_curves = source.car(force=force), source.curves(force=force)
+                    priced = price_offers(offers, tariffs, kva)
                     data = dict(sheet, season=season.get(force=force), battery_kwh=battery_kwh,
                                 vehicle={"name": vehicle_name} if vehicle_name else source.name(force=force),
                                 health=source.health(force=force), car=car_state, charge_curves=charge_curves,
                                 connection=source.connection(force=force),
                                 charge_estimate=charge_estimate(car_state, charge_curves),
                                 # carburants de référence avec leur prix du jour (si la consommation est connue)
-                                offers=dict(elec=offers, flex_days=flex_days.get() if flex_days else None, fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
+                                offers=dict(elec=[{k: v for k, v in o.items() if k != "price_specs"} for o in priced],
+                                            kva=kva, kva_default=not os.environ.get("SUBSCRIBED_KVA", "").strip(),
+                                            sources=tariffs.sources(), alerts=tariffs.alerts(sheet["tempo_prices"], priced, kva),
+                                            flex_days=flex_days.get() if flex_days else None, fuels=[dict(f, current=fuel_prices[f["key"]].get() if f["l100"]
                                                                 else None) for f in fuels]),
                                 # prix de chaque carburant le jour de chaque recharge (équivalent carburant)
                                 fuel_history=history.get({str(r[1])[:10] for r in sheet["charges"]["rows"]})
@@ -977,12 +982,13 @@ def main():
     fuel_prices = {f["key"]: FuelPrice(f["key"], departement) for f in fuels}
     history = FuelHistory([f["key"] for f in fuels if f["l100"]], departement, os.environ.get("DATA_DIR", "").strip())
     try:
-        offers = load_offers(tariffs_dir())
+        offers, kva = load_offers(tariffs_dir()), subscribed_kva()
     except (OSError, ValueError) as exc:
         sys.exit(f"offres d'électricité : {exc}")
-    # calendrier Zen Flex : lu seulement si une offre affichée s'en sert et a tous ses prix
-    flex_days = FlexDays(os.environ.get("DATA_DIR", "").strip()) \
-        if any(o.get("calendar", {}).get("source") == "zen_flex" and not o["missing"] for o in offers) else None
+    # tarifs officiels et calendrier Zen Flex (seulement si une offre affichée s'en sert), relus en tâche de fond
+    data_dir = os.environ.get("DATA_DIR", "").strip()
+    tariffs = Tariffs(data_dir)
+    flex_days = FlexDays(data_dir) if any(o.get("calendar", {}).get("source") == "zen_flex" for o in offers) else None
     # Source de données de la marque (brands/<BRAND>/source.py)
     source = load_source(os.environ.get("BRAND") or "stellantis", os.path.join(APP_DIR, "brands"), os.environ)
     logo = CustomLogo(os.environ.get("DASHBOARD_LOGO"), os.environ.get("DASHBOARD_LOGO_INVERT", "") in ("1", "true", "oui"))
@@ -994,12 +1000,12 @@ def main():
             else f"requêtes venant du proxy {gate.trusted_proxy}"
         log.info("mire de connexion active%s (%s)", " avec code TOTP" if gate.totp_secret else "", scope)
     port = int(os.environ.get("PORT", "8080"))
-    log.info("dashboard VE %s sur le port %d (comparatif : %s ; carburants : %s)", APP_VERSION or "(version inconnue)", port,
-             ", ".join(o["name"] + (" (prix à renseigner)" if o.get("missing") else "") for o in offers),
+    log.info("dashboard VE %s sur le port %d (comparatif : %s, %d kVA ; carburants : %s)", APP_VERSION or "(version inconnue)", port,
+             ", ".join(o["name"] for o in offers), kva,
              ", ".join(f"{f['name']} {f['l100']} L/100 km" for f in fuels))
     ThreadingHTTPServer(("0.0.0.0", port), make_handler(mirror, season, fuel_prices, fuels, history, offers, env_price("BATTERY_KWH"), source,
                                                          os.environ.get("VEHICLE_NAME", "").strip(), gate,
-                                                         logo, flex_days)).serve_forever()
+                                                         logo, flex_days, tariffs, kva)).serve_forever()
 
 
 if __name__ == "__main__":

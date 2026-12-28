@@ -3,3 +3,5 @@ requests==2.34.2
 # QR code de --setup-totp
 segno==1.6.6
 tzdata==2026.6
+# grille de prix PDF d'EDF (offres Zen)
+pypdf==7.4.2

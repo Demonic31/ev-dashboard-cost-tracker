@@ -1,6 +1,6 @@
 # Offres d'électricité du comparatif
 
-Chaque fournisseur a son dossier : `tariffs/<fournisseur>/offers.json`. Le fichier décrit les **règles** de ses offres ; les **prix** restent dans `.env`. Le calcul est le même pour toutes les offres ([`web/static/offers.js`](../web/static/offers.js)) : une recharge est découpée par pas de 5 minutes, et chaque pas prend le prix de la **première règle qui lui correspond**.
+Chaque fournisseur a son dossier : `tariffs/<fournisseur>/offers.json`. Le fichier décrit les **règles** de ses offres ; les **prix** viennent des tarifs officiels ([`web/tariffs.py`](../web/tariffs.py)) ou de `.env`. Le calcul est le même pour toutes les offres ([`web/static/offers.js`](../web/static/offers.js)) : une recharge est découpée par pas de 5 minutes, et chaque pas prend le prix de la **première règle qui lui correspond**.
 
 ## Exemple
 
@@ -31,7 +31,7 @@ Chaque fournisseur a son dossier : `tariffs/<fournisseur>/offers.json`. Le fichi
 | :--- | :--- |
 | `id` | Identifiant unique, utilisé par `OFFERS` dans `.env` |
 | `name`, `color` | Nom affiché et couleur de la barre (variable CSS du dashboard) |
-| `prices` | Prix TTC du kWh, par tranche. `env` : variable du `.env`, prioritaire. `history` : prix datés `[{"since": "2026-08-01", "price": 0.2}]` ; chaque recharge prend celui en vigueur le jour où elle commence |
+| `prices` | Prix TTC du kWh, par tranche. `env` : variable du `.env`, prioritaire et sans date. `source` : tarif officiel relu chaque jour, `<source>.<tranche>` (voir plus bas). `history` : prix datés écrits à la main, `[{"since": "2026-08-01", "price": 0.2}]`. Chaque recharge prend le prix en vigueur le jour où elle commence |
 | `hours` | Plages horaires nommées, en heures ; `[23, 7]` passe minuit. Le nom `meter` est réservé aux heures creuses du compteur (onglet `Paramètres` du Sheet) |
 | `rules` | Règles, dans l'ordre. La dernière est sans condition |
 | `detail` | Lignes de l'info-bulle : `{price.x}`, `{hours.x}`, `{split}` (répartition de la période), `{calendar}` |
@@ -56,8 +56,20 @@ Toutes les conditions présentes doivent être remplies.
 
 Une recharge sans heure de fin utilise le jour où elle commence et sa répartition HC/HP Tempo.
 
+## Sources de tarifs
+
+La ligne de la grille est choisie par `SUBSCRIBED_KVA`.
+
+| Source | Tranches | Origine |
+| :--- | :--- | :--- |
+| `cre_base` | `all` | CSV de la CRE |
+| `cre_hphc` | `hc`, `hp` | CSV de la CRE |
+| `cre_tempo` | `bleu_hc`, `bleu_hp`, `blanc_hc`… | CSV de la CRE (sert à vérifier la grille du Sheet) |
+| `edf_zen_hc` | `low`, `high` | Grille PDF d'EDF |
+| `edf_zen_flex` | `eco_hc`, `eco_hp`, `sob_hc`, `sob_hp` | Grille PDF d'EDF |
+
 ## Ajouter une offre
 
 1. La décrire dans le fichier de son fournisseur.
-2. Ajouter ses variables de prix à `.env`, `.env.example` et au service `ev-dashboard` de `docker-compose.yml`.
+2. Sans `source`, ajouter ses variables de prix à `.env`, `.env.example` et au service `ev-dashboard` de `docker-compose.yml`.
 3. Relancer `docker compose up -d --build ev-dashboard`. Une description invalide arrête le démarrage, avec la cause dans les logs.
